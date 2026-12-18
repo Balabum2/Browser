@@ -57,7 +57,7 @@ private val ink = Color(0xFFF4F2F3)
 private val muted = Color(0xFF99979F)
 private val faint = Color(0xFF696770)
 private val blockedHosts = setOf("doubleclick.net","googlesyndication.com","adservice.google.com","adnxs.com","taboola.com","outbrain.com","popads.net","popcash.net")
-private data class TabState(val id:Int,var title:String="New tab",var url:String="",var web:WebView?=null)
+private data class TabState(val id:Int,var title:String="New tab",var url:String="",var web:WebView?=null,val isPrivate:Boolean=false)
 private data class Shortcut(val name:String,val url:String,val mark:String,val tint:Color)
 
 class MainActivity:ComponentActivity(){
@@ -99,7 +99,7 @@ class MainActivity:ComponentActivity(){
   bookmarkItems=p[stringPreferencesKey("bookmarks")]?.split("\\n")?.filter{it.contains("|")}?:emptyList()
  }
  fun save(key:String,value:Boolean){scope.launch{ctx.store.edit{it[booleanPreferencesKey(key)]=value}}}
- fun persistTabs(){val encoded=tabs.filter{it.url.isNotBlank()}.joinToString("\n"){Uri.encode(it.url)+"|"+Uri.encode(it.title)};scope.launch{ctx.store.edit{it[stringPreferencesKey("open_tabs")]=encoded}}}
+ fun persistTabs(){val encoded=tabs.filter{it.url.isNotBlank()&&!it.isPrivate}.joinToString("\n"){Uri.encode(it.url)+"|"+Uri.encode(it.title)};scope.launch{ctx.store.edit{it[stringPreferencesKey("open_tabs")]=encoded}}}
  fun recordVisit(url:String,pageTitle:String){
   if(url.isBlank()||url=="about:blank"||privateMode)return
   val entry=url+"|"+pageTitle.replace("|"," ")
@@ -120,7 +120,7 @@ class MainActivity:ComponentActivity(){
    prefs[stringPreferencesKey("bookmarks")]=(listOf(entry)+old.filterNot{it.substringBefore("|")==address}).joinToString("\n")
   }}
  }
- fun newTab(isPrivate:Boolean=false){tabs.add(TabState(nextId++));active=tabs.last().id;privateMode=isPrivate;page="home";address="";persistTabs()}
+ fun newTab(isPrivate:Boolean=false){tabs.add(TabState(nextId++,isPrivate=isPrivate));active=tabs.last().id;privateMode=isPrivate;page="home";address="";persistTabs()}
  fun go(raw:String){
   val value=raw.trim()
   if(value.isEmpty())return
@@ -149,7 +149,7 @@ class MainActivity:ComponentActivity(){
      when(page){
       "home"->HomePage(privateMode,{go(it)},{go(it)},{page="tabs"},{page="settings"},{page="bookmarks"},{page="history"})
       "web"->current?.let{BrowserView(ctx,it,adBlock,night,desktop,{progress=it},{pageTitle->title=pageTitle;current?.title=pageTitle;persistTabs()},{url->address=url;current?.url=url;recordVisit(url,title)})}
-      "tabs"->TabsPage(tabs,active,{id->active=id;page=if(tabs.firstOrNull{it.id==id}?.url.isNullOrBlank())"home" else "web"},{closeTab(it)},{newTab();page="home"},{newTab(true);page="home"})
+      "tabs"->TabsPage(tabs,active,{id->active=id;privateMode=tabs.firstOrNull{it.id==id}?.isPrivate?:false;page=if(tabs.firstOrNull{it.id==id}?.url.isNullOrBlank())"home" else "web"},{closeTab(it)},{newTab();page="home"},{newTab(true);page="home"})
       "settings"->SettingsPage(adBlock,night,desktop,{adBlock=it;save("adblock",it)},{night=it;save("night",it)},{v->desktop=v;save("desktop",v);tabs.forEach{t->t.web?.settings?.userAgentString=if(v)desktopAgent() else WebSettings.getDefaultUserAgent(ctx)}})
       "downloads"->EmptyPage("Downloads are managed by Android",Icons.Default.Download){runCatching{ctx.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))}}
       "history"->SavedPagesPage(historyItems,Icons.Default.History,"No browsing history yet",{entry->go(entry.substringBefore("|"))},{historyItems=emptyList();scope.launch{ctx.store.edit{it.remove(stringPreferencesKey("history"))}}})
