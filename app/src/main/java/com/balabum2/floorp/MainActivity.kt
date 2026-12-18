@@ -99,8 +99,24 @@ class MainActivity:ComponentActivity(){
   bookmarkItems=p[stringPreferencesKey("bookmarks")]?.split("\\n")?.filter{it.contains("|")}?:emptyList()
  }
  fun save(key:String,value:Boolean){scope.launch{ctx.store.edit{it[booleanPreferencesKey(key)]=value}}}
- fun recordVisit(url:String,pageTitle:String){if(url.isBlank()||url=="about:blank"||privateMode)return;val entry=url+"|"+pageTitle.replace("|"," ");scope.launch{ctx.store.edit{p->val old=p[stringPreferencesKey("history")]?.split("\\n")?:emptyList();p[stringPreferencesKey("history")]=(listOf(entry)+old.filterNot{it.substringBefore("|")==url}).take(200).joinToString("\\n")}};historyItems=(listOf(entry)+historyItems.filterNot{it.substringBefore("|")==url}).take(200)}}
- fun addBookmark(){if(address.isNotBlank()){val entry=address+"|"+title;scope.launch{ctx.store.edit{p->val old=p[stringPreferencesKey("bookmarks")]?.split("\\n")?:emptyList();p[stringPreferencesKey("bookmarks")]=(listOf(entry)+old.filterNot{it.substringBefore("|")==address}).joinToString("\\n")}};bookmarkItems=(listOf(entry)+bookmarkItems.filterNot{it.substringBefore("|")==address})}}
+ fun recordVisit(url:String,pageTitle:String){
+  if(url.isBlank()||url=="about:blank"||privateMode)return
+  val entry=url+"|"+pageTitle.replace("|"," ")
+  historyItems=(listOf(entry)+historyItems.filterNot{it.substringBefore("|")==url}).take(200)
+  scope.launch{ctx.store.edit{prefs->
+   val old=prefs[stringPreferencesKey("history")]?.split("\n")?:emptyList()
+   prefs[stringPreferencesKey("history")]=(listOf(entry)+old.filterNot{it.substringBefore("|")==url}).take(200).joinToString("\n")
+  }}
+ }
+ fun addBookmark(){
+  if(address.isBlank())return
+  val entry=address+"|"+title
+  bookmarkItems=listOf(entry)+bookmarkItems.filterNot{it.substringBefore("|")==address}
+  scope.launch{ctx.store.edit{prefs->
+   val old=prefs[stringPreferencesKey("bookmarks")]?.split("\n")?:emptyList()
+   prefs[stringPreferencesKey("bookmarks")]=(listOf(entry)+old.filterNot{it.substringBefore("|")==address}).joinToString("\n")
+  }}
+ }
  fun newTab(isPrivate:Boolean=false){tabs.add(TabState(nextId++));active=tabs.last().id;privateMode=isPrivate;page="home";address=""}
  fun go(raw:String){
   val value=raw.trim()
