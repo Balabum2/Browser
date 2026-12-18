@@ -30,6 +30,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -59,7 +61,7 @@ private val ink = Color(0xFFF4F2F3)
 private val muted = Color(0xFF99979F)
 private val faint = Color(0xFF696770)
 private val blockedHosts = setOf("doubleclick.net","googlesyndication.com","adservice.google.com","adnxs.com","taboola.com","outbrain.com","popads.net","popcash.net")
-private data class TabState(val id:Int,var title:String="New tab",var url:String="",var web:WebView?=null,val isPrivate:Boolean=false)
+private data class TabState(val id:Int,var title:String="New tab",var url:String="",var web:WebView?=null,val isPrivate:Boolean=false,var preview:Bitmap?=null)
 private data class Shortcut(val name:String,val url:String,val mark:String,val tint:Color)
 
 class MainActivity:ComponentActivity(){
@@ -309,6 +311,24 @@ class MainActivity:ComponentActivity(){
 @Composable private fun TabsPage(tabs:List<TabState>,active:Int,select:(Int)->Unit,close:(Int)->Unit,new:()->Unit,privateTab:()->Unit,closeAll:()->Unit){
  var query by remember{mutableStateOf("")}
  var filter by remember{mutableStateOf("All")}
+ LaunchedEffect(Unit){
+  tabs.forEach{tab->
+   val view=tab.web
+   if(view!=null&&view.width>0&&view.height>0){
+    runCatching{
+     val scale=minOf(1f,480f/view.width.toFloat(),300f/view.height.toFloat())
+     val width=(view.width*scale).toInt().coerceAtLeast(1)
+     val height=(view.height*scale).toInt().coerceAtLeast(1)
+     val bitmap=Bitmap.createBitmap(width,height,Bitmap.Config.RGB_565)
+     val canvas=android.graphics.Canvas(bitmap)
+     canvas.scale(scale,scale)
+     view.draw(canvas)
+     tab.preview?.takeUnless{it.isRecycled}?.recycle()
+     tab.preview=bitmap
+    }
+   }
+  }
+ }
  val visible=tabs.filter{tab->(filter=="All"||(filter=="Private"&&tab.isPrivate)||(filter=="Normal"&&!tab.isPrivate))&&(query.isBlank()||tab.title.contains(query,true)||tab.url.contains(query,true))}
  Column(Modifier.fillMaxSize().padding(horizontal=18.dp)){
   Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
@@ -330,9 +350,15 @@ class MainActivity:ComponentActivity(){
    LazyColumn(verticalArrangement=Arrangement.spacedBy(11.dp),contentPadding=PaddingValues(bottom=25.dp)){
     items(visible.chunked(2)){row->Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
      row.forEach{tab->Column(Modifier.weight(1f).background(if(tab.id==active)raised else panel,RoundedCornerShape(17.dp)).border(1.dp,if(tab.id==active)coral.copy(alpha=.55f) else stroke,RoundedCornerShape(17.dp)).clickable{select(tab.id)}.padding(12.dp)){
-      Box(Modifier.fillMaxWidth().height(86.dp).background(if(tab.isPrivate)Color(0xFF211B27) else Color(0xFF15171D),RoundedCornerShape(10.dp)),contentAlignment=Alignment.Center){
-       Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(if(tab.isPrivate)Icons.Default.VisibilityOff else Icons.Default.Language,null,tint=if(tab.isPrivate)coral else amber,modifier=Modifier.size(23.dp));Spacer(Modifier.height(5.dp));Text(if(tab.url.isBlank())"FLOORP START PAGE" else (Uri.parse(tab.url).host?:tab.url),color=muted,fontSize=8.sp,maxLines=1,overflow=TextOverflow.Ellipsis)}
-       IconButton(onClick={close(tab.id)},modifier=Modifier.align(Alignment.TopEnd).size(28.dp)){Icon(Icons.Default.Close,null,tint=muted,modifier=Modifier.size(15.dp))}
+      Box(Modifier.fillMaxWidth().height(104.dp).background(if(tab.isPrivate)Color(0xFF211B27) else Color(0xFF15171D),RoundedCornerShape(10.dp)).clip(RoundedCornerShape(10.dp)),contentAlignment=Alignment.Center){
+       val preview=tab.preview
+       if(preview!=null&&!preview.isRecycled){
+        Image(bitmap=preview.asImageBitmap(),contentDescription="Tab preview",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+       }else{
+        Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(if(tab.isPrivate)Icons.Default.VisibilityOff else Icons.Default.Language,null,tint=if(tab.isPrivate)coral else amber,modifier=Modifier.size(23.dp));Spacer(Modifier.height(5.dp));Text(if(tab.url.isBlank())"FLOORP START PAGE" else (Uri.parse(tab.url).host?:tab.url),color=muted,fontSize=8.sp,maxLines=1,overflow=TextOverflow.Ellipsis)}
+       }
+       Box(Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color(0xCC17171B),RoundedCornerShape(7.dp)).padding(horizontal=6.dp,vertical=3.dp)){Text(if(tab.isPrivate)"PRIVATE" else "TAB",color=if(tab.isPrivate)coral else ink,fontSize=7.sp,fontWeight=FontWeight.Bold)}
+       IconButton(onClick={close(tab.id)},modifier=Modifier.align(Alignment.TopEnd).padding(top=26.dp).size(28.dp)){Icon(Icons.Default.Close,null,tint=ink,modifier=Modifier.size(15.dp))}
       }
       Spacer(Modifier.height(11.dp));Text(tab.title,color=ink,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=2,minLines=2,overflow=TextOverflow.Ellipsis);Spacer(Modifier.height(5.dp));Text(if(tab.isPrivate)"Private tab" else tab.url.ifBlank{"Start page"},color=muted,fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis);Spacer(Modifier.height(9.dp));Text(if(tab.id==active)"ACTIVE" else "TAP TO SWITCH",color=if(tab.id==active)coral else faint,fontSize=8.sp,letterSpacing=1.sp)
      }}
