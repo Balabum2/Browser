@@ -40,6 +40,8 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -397,6 +399,7 @@ class MainActivity:ComponentActivity(){
    layoutParams=ViewGroup.LayoutParams(-1,-1);setBackgroundColor(android.graphics.Color.rgb(16,16,18))
    settings.javaScriptEnabled=true;settings.domStorageEnabled=true;settings.loadsImagesAutomatically=true;settings.useWideViewPort=true;settings.loadWithOverviewMode=true;settings.mixedContentMode=WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
    settings.userAgentString=if(desktop)desktopAgent() else WebSettings.getDefaultUserAgent(ctx)
+   if(WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK))WebSettingsCompat.setForceDark(settings,if(night)WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF)
    webViewClient=object:WebViewClient(){
     override fun onPageStarted(v:WebView?,url:String?,favicon:Bitmap?){url?.let(onUrl);onProgress(5)}
     override fun onPageFinished(v:WebView?,url:String?){onProgress(100);v?.title?.let(onTitle);url?.let(onUrl)}
@@ -414,6 +417,6 @@ class MainActivity:ComponentActivity(){
    }
    tab.web=this;if(tab.url.isNotBlank())loadUrl(tab.url)
   }).also{tab.web=it}
- },update={v->v.settings.userAgentString=if(desktop)desktopAgent() else WebSettings.getDefaultUserAgent(ctx);v.setBackgroundColor(if(night)android.graphics.Color.rgb(12,12,14) else android.graphics.Color.rgb(16,16,18))},modifier=Modifier.fillMaxSize())
+ },update={v->v.settings.userAgentString=if(desktop)desktopAgent() else WebSettings.getDefaultUserAgent(ctx);if(WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK))WebSettingsCompat.setForceDark(v.settings,if(night)WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF);v.setBackgroundColor(if(night)android.graphics.Color.rgb(12,12,14) else android.graphics.Color.rgb(16,16,18))},modifier=Modifier.fillMaxSize())
 }
 private fun desktopAgent()="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
