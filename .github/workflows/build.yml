@@ -19,7 +19,7 @@ jobs:
         with:
           gradle-version: '8.7'
       - name: Build and validate APK
-        run: chmod +x gradlew scripts/validate-apk.sh && ./gradlew assembleDebug
+        run: chmod +x gradlew scripts/validate-apk.sh && ./gradlew assembleDebug && ./scripts/validate-apk.sh
       - uses: actions/upload-artifact@v4
         with:
           name: floorp-browser-debug-apk

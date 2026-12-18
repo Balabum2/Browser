@@ -152,7 +152,7 @@ class MainActivity:ComponentActivity(){
  val links=listOf("Google" to "https://google.com","YouTube" to "https://youtube.com","Wikipedia" to "https://wikipedia.org","Facebook" to "https://facebook.com","Reddit" to "https://reddit.com","GitHub" to "https://github.com")
  LazyColumn(Modifier.fillMaxSize().padding(horizontal=16.dp)){
   item{
-   Spacer(Modifier.height(34.dp));Text("Opera",color=ink,fontSize=36.sp,fontWeight=FontWeight.Light,modifier=Modifier.fillMaxWidth(),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+   Spacer(Modifier.height(34.dp));Text("Floorp",color=ink,fontSize=36.sp,fontWeight=FontWeight.Light,modifier=Modifier.fillMaxWidth(),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
    Text("A calmer way to explore",color=muted,fontSize=12.sp,modifier=Modifier.fillMaxWidth(),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
    Spacer(Modifier.height(22.dp))
    Row(Modifier.fillMaxWidth().background(surface,RoundedCornerShape(24.dp)).padding(13.dp),verticalAlignment=Alignment.CenterVertically){
@@ -217,7 +217,7 @@ private fun desktopAgent()="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (
    PreferenceSwitch("Night mode","Dark browsing surfaces",night,onNight)
    PreferenceSwitch("Desktop site","Request desktop website versions",desktop,onDesktop)
    Spacer(Modifier.height(12.dp));Text("APPEARANCE",color=amber,fontSize=11.sp,fontWeight=FontWeight.Bold)
-   PreferenceRow("Theme","Dark");PreferenceRow("Accent color","Opera coral");PreferenceRow("Wallpaper","Night sky");PreferenceRow("Toolbar layout","Bottom toolbar")
+   PreferenceRow("Theme","Dark");PreferenceRow("Accent color","Floorp coral");PreferenceRow("Wallpaper","Night sky");PreferenceRow("Toolbar layout","Bottom toolbar")
    Spacer(Modifier.height(12.dp));Text("PRIVACY & SECURITY",color=amber,fontSize=11.sp,fontWeight=FontWeight.Bold)
    PreferenceRow("Clear browsing data","History, cookies and cache");PreferenceRow("Cookie controls","Website storage settings");PreferenceRow("Safe browsing","Android WebView security")
    Spacer(Modifier.height(12.dp));Text("DOWNLOADS",color=amber,fontSize=11.sp,fontWeight=FontWeight.Bold);PreferenceRow("Download location","Public Downloads folder")
