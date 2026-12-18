@@ -91,7 +91,7 @@ class MainActivity:ComponentActivity(){
   desktop=p[booleanPreferencesKey("desktop")]?:false
  }
  fun save(key:String,value:Boolean){scope.launch{ctx.store.edit{it[booleanPreferencesKey(key)]=value}}}
- fun newTab(private:Boolean=false){tabs.add(TabState(nextId++));active=tabs.last().id;privateMode=private;page="home";address=""}
+ fun newTab(isPrivate:Boolean=false){tabs.add(TabState(nextId++));active=tabs.last().id;privateMode=isPrivate;page="home";address=""}
  fun go(raw:String){
   val value=raw.trim()
   if(value.isEmpty())return
@@ -150,7 +150,7 @@ class MainActivity:ComponentActivity(){
  }
 }
 
-@Composable private fun HomePage(private:Boolean,search:(String)->Unit,shortcut:(String)->Unit,tabs:()->Unit,settings:()->Unit,bookmarks:()->Unit,history:()->Unit){
+@Composable private fun HomePage(privateMode:Boolean,search:(String)->Unit,shortcut:(String)->Unit,tabs:()->Unit,settings:()->Unit,bookmarks:()->Unit,history:()->Unit){
  var query by remember{mutableStateOf("")}
  val links=listOf(Shortcut("Google","https://google.com","G",Color(0xFF8AB4F8)),Shortcut("YouTube","https://youtube.com","▶",Color(0xFFFF5555)),Shortcut("Wikipedia","https://wikipedia.org","W",ink),Shortcut("Reddit","https://reddit.com","r",Color(0xFFFF805A)),Shortcut("GitHub","https://github.com","⌘",ink),Shortcut("Instagram","https://instagram.com","◎",Color(0xFFE89AB8)))
  LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(start=20.dp,end=20.dp,top=17.dp,bottom=26.dp)){
@@ -202,19 +202,19 @@ class MainActivity:ComponentActivity(){
     DiscoverCard("Privacy","Your space stays yours",Icons.Default.Shield,Modifier.weight(1f))
     DiscoverCard("Explore","Find something new",Icons.Default.Explore,Modifier.weight(1f))
    }
-   if(private){Spacer(Modifier.height(13.dp));Row(Modifier.fillMaxWidth().background(coralDim,RoundedCornerShape(13.dp)).padding(13.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.VisibilityOff,null,tint=coral);Spacer(Modifier.width(9.dp));Text("Private tab session",color=ink,fontSize=11.sp)}}
+   if(privateMode){Spacer(Modifier.height(13.dp));Row(Modifier.fillMaxWidth().background(coralDim,RoundedCornerShape(13.dp)).padding(13.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.VisibilityOff,null,tint=coral);Spacer(Modifier.width(9.dp));Text("Private tab session",color=ink,fontSize=11.sp)}}
    Spacer(Modifier.height(17.dp));Text("FLOORP  ·  MADE FOR THE WAY YOU BROWSE",color=faint,fontSize=8.sp,letterSpacing=1.sp,modifier=Modifier.fillMaxWidth(),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
   }
  }
 }
 
-@Composable private fun BrowserTop(title:String,address:String,progress:Int,private:Boolean,onAddress:(String)->Unit,go:()->Unit,home:()->Unit,refresh:()->Unit){
+@Composable private fun BrowserTop(title:String,address:String,progress:Int,isPrivate:Boolean,onAddress:(String)->Unit,go:()->Unit,home:()->Unit,refresh:()->Unit){
  Column(Modifier.fillMaxWidth().background(bg).padding(horizontal=14.dp,vertical=8.dp)){
   Row(Modifier.fillMaxWidth().height(36.dp),verticalAlignment=Alignment.CenterVertically){
    IconButton(onClick=home,modifier=Modifier.size(35.dp)){Icon(Icons.Default.Home,null,tint=muted)}
    Spacer(Modifier.width(7.dp));Column(Modifier.weight(1f)){
     Text(title.ifBlank{"New tab"},color=ink,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
-    Text(if(private)"PRIVATE BROWSING" else "FLOORP BROWSER",color=if(private)coral else faint,fontSize=8.sp,letterSpacing=1.sp)
+    Text(if(isPrivate)"PRIVATE BROWSING" else "FLOORP BROWSER",color=if(isPrivate)coral else faint,fontSize=8.sp,letterSpacing=1.sp)
    }
    IconButton(onClick=refresh,modifier=Modifier.size(35.dp)){Icon(Icons.Default.Refresh,null,tint=muted,modifier=Modifier.size(19.dp))}
   }
