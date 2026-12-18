@@ -54,6 +54,7 @@ class MainActivity:ComponentActivity(){
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);window.statusBarColor=android.graphics.Color.rgb(18,18,20);window.navigationBarColor=android.graphics.Color.rgb(18,18,20);setContent{BrowserApp()}}
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun BrowserApp(){
  val ctx= LocalContext.current
  val tabs= remember{ mutableStateListOf(TabState(1)) }
