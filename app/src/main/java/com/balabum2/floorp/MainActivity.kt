@@ -85,6 +85,7 @@ class MainActivity:ComponentActivity(){
  var night by remember{mutableStateOf(false)}
  var desktop by remember{mutableStateOf(false)}
  var findDialog by remember{mutableStateOf(false)}
+ var clearDataDialog by remember{mutableStateOf(false)}
  var findText by remember{mutableStateOf("")}
  var historyItems by remember{mutableStateOf(listOf<String>())}
  var bookmarkItems by remember{mutableStateOf(listOf<String>())}
@@ -150,7 +151,7 @@ class MainActivity:ComponentActivity(){
       "home"->HomePage(privateMode,{go(it)},{go(it)},{page="tabs"},{page="settings"},{page="bookmarks"},{page="history"})
       "web"->current?.let{BrowserView(ctx,it,adBlock,night,desktop,{progress=it},{pageTitle->title=pageTitle;current?.title=pageTitle;persistTabs()},{url->address=url;current?.url=url;recordVisit(url,title)})}
       "tabs"->TabsPage(tabs,active,{id->active=id;privateMode=tabs.firstOrNull{it.id==id}?.isPrivate?:false;page=if(tabs.firstOrNull{it.id==id}?.url.isNullOrBlank())"home" else "web"},{closeTab(it)},{newTab();page="home"},{newTab(true);page="home"})
-      "settings"->SettingsPage(adBlock,night,desktop,{adBlock=it;save("adblock",it)},{night=it;save("night",it)},{v->desktop=v;save("desktop",v);tabs.forEach{t->t.web?.settings?.userAgentString=if(v)desktopAgent() else WebSettings.getDefaultUserAgent(ctx)}})
+      "settings"->SettingsPage(adBlock,night,desktop,{adBlock=it;save("adblock",it)},{night=it;save("night",it)},{v->desktop=v;save("desktop",v);tabs.forEach{t->t.web?.settings?.userAgentString=if(v)desktopAgent() else WebSettings.getDefaultUserAgent(ctx)}},{clearDataDialog=true})
       "downloads"->EmptyPage("Downloads are managed by Android",Icons.Default.Download){runCatching{ctx.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))}}
       "history"->SavedPagesPage(historyItems,Icons.Default.History,"No browsing history yet",{entry->go(entry.substringBefore("|"))},{historyItems=emptyList();scope.launch{ctx.store.edit{it.remove(stringPreferencesKey("history"))}}})
       "bookmarks"->SavedPagesPage(bookmarkItems,Icons.Default.BookmarkBorder,"No bookmarks saved yet",{entry->go(entry.substringBefore("|"))},{bookmarkItems=emptyList();scope.launch{ctx.store.edit{it.remove(stringPreferencesKey("bookmarks"))}}})
@@ -177,6 +178,7 @@ class MainActivity:ComponentActivity(){
     })
    }
    if(findDialog)AlertDialog(onDismissRequest={findDialog=false},containerColor=panel,title={Text("Find in page")},text={OutlinedTextField(findText,{findText=it;current?.web?.findAllAsync(it)},label={Text("Search text")})},confirmButton={TextButton(onClick={current?.web?.clearMatches();findDialog=false}){Text("Done")}})
+   if(clearDataDialog)AlertDialog(onDismissRequest={clearDataDialog=false},containerColor=panel,title={Text("Clear browsing data")},text={Text("Remove cookies, cached files, site storage and saved browsing history from this device?",color=muted)},confirmButton={TextButton(onClick={clearDataDialog=false;CookieManager.getInstance().removeAllCookies(null);CookieManager.getInstance().flush();WebStorage.getInstance().deleteAllData();tabs.forEach{it.web?.clearCache(true);it.web?.clearHistory();it.web?.clearFormData()};historyItems=emptyList();scope.launch{ctx.store.edit{it.remove(stringPreferencesKey("history"))}}}){Text("Clear data",color=coral)}},dismissButton={TextButton(onClick={clearDataDialog=false}){Text("Cancel",color=muted)}})
   }
  }
 }
@@ -322,7 +324,7 @@ class MainActivity:ComponentActivity(){
  }
 }
 
-@Composable private fun SettingsPage(ad:Boolean,night:Boolean,desktop:Boolean,onAd:(Boolean)->Unit,onNight:(Boolean)->Unit,onDesktop:(Boolean)->Unit){
+@Composable private fun SettingsPage(ad:Boolean,night:Boolean,desktop:Boolean,onAd:(Boolean)->Unit,onNight:(Boolean)->Unit,onDesktop:(Boolean)->Unit,onClearData:()->Unit){
  LazyColumn(Modifier.fillMaxSize().padding(horizontal=18.dp),contentPadding=PaddingValues(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
   item{SettingsGroup("BROWSING"){
    SettingSwitch("Ad blocking","Block known advertising and tracking hosts",Icons.Default.Shield,ad,onAd)
@@ -333,7 +335,7 @@ class MainActivity:ComponentActivity(){
    SettingRow("Theme","Dark graphite",Icons.Default.Palette);SettingRow("Accent color","Floorp coral",Icons.Default.ColorLens);SettingRow("Toolbar position","Bottom navigation",Icons.Default.ViewCarousel);SettingRow("Home page","Speed dial and Discover",Icons.Default.Home)
   }}
   item{SettingsGroup("PRIVACY & SECURITY"){
-   SettingRow("Clear browsing data","History, cookies and cached files",Icons.Default.Delete);SettingRow("Site permissions","Camera, location and notifications",Icons.Default.Security);SettingRow("Safe browsing","Android WebView protection",Icons.Default.Lock)
+   SettingRow("Clear browsing data","History, cookies and cached files",Icons.Default.Delete,onClearData);SettingRow("Site permissions","Camera, location and notifications",Icons.Default.Security);SettingRow("Safe browsing","Android WebView protection",Icons.Default.Lock)
   }}
   item{SettingsGroup("DOWNLOADS & DATA"){SettingRow("Download location","Public Downloads folder",Icons.Default.Download);SettingRow("Data saver","Reduce unnecessary page loading",Icons.Default.DataUsage)}}
   item{SettingsGroup("ABOUT FLOORP"){SettingRow("Floorp Browser","Version 1.0.0 · Android",Icons.Default.Info)}}
@@ -349,8 +351,8 @@ class MainActivity:ComponentActivity(){
   Switch(value,onChange,colors=SwitchDefaults.colors(checkedTrackColor=coral,checkedThumbColor=Color.White))
  }
 }
-@Composable private fun SettingRow(title:String,subtitle:String,icon:androidx.compose.ui.graphics.vector.ImageVector){
- Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
+@Composable private fun SettingRow(title:String,subtitle:String,icon:androidx.compose.ui.graphics.vector.ImageVector,onClick:(()->Unit)?=null){
+ Row(Modifier.fillMaxWidth().then(if(onClick!=null)Modifier.clickable{onClick()} else Modifier).padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
   Box(Modifier.size(35.dp).background(surface,RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center){Icon(icon,null,tint=amber,modifier=Modifier.size(18.dp))}
   Spacer(Modifier.width(10.dp));Column(Modifier.weight(1f)){Text(title,color=ink,fontSize=12.sp,fontWeight=FontWeight.Medium);Text(subtitle,color=muted,fontSize=9.sp)}
   Icon(Icons.Default.ChevronRight,null,tint=faint,modifier=Modifier.size(17.dp))
