@@ -154,7 +154,7 @@ class MainActivity:ComponentActivity(){
       "web"->current?.let{BrowserView(ctx,it,adBlock,night,desktop,{progress=it},{pageTitle->title=pageTitle;current?.title=pageTitle;persistTabs()},{url->address=url;current?.url=url;recordVisit(url,title)})}
       "tabs"->TabsPage(tabs,active,{id->active=id;privateMode=tabs.firstOrNull{it.id==id}?.isPrivate?:false;page=if(tabs.firstOrNull{it.id==id}?.url.isNullOrBlank())"home" else "web"},{closeTab(it)},{newTab();page="home"},{newTab(true);page="home"},{tabs.toList().forEach{it.web?.apply{stopLoading();destroy()}};tabs.clear();newTab();page="home";persistTabs()})
       "settings"->SettingsPage(adBlock,night,desktop,{adBlock=it;save("adblock",it)},{night=it;save("night",it)},{v->desktop=v;save("desktop",v);tabs.forEach{t->t.web?.settings?.userAgentString=if(v)desktopAgent() else WebSettings.getDefaultUserAgent(ctx)}},{clearDataDialog=true})
-      "downloads"->EmptyPage("Downloads are managed by Android",Icons.Default.Download){runCatching{ctx.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))}}
+      "downloads"->DownloadsPage(ctx)
       "history"->SavedPagesPage(historyItems,Icons.Default.History,"No browsing history yet",{entry->go(entry.substringBefore("|"))},{historyItems=emptyList();scope.launch{ctx.store.edit{it.remove(stringPreferencesKey("history"))}}})
       "bookmarks"->SavedPagesPage(bookmarkItems,Icons.Default.BookmarkBorder,"No bookmarks saved yet",{entry->go(entry.substringBefore("|"))},{bookmarkItems=emptyList();scope.launch{ctx.store.edit{it.remove(stringPreferencesKey("bookmarks"))}}})
      }
@@ -382,6 +382,79 @@ class MainActivity:ComponentActivity(){
   Spacer(Modifier.width(6.dp));Column{Text(title,color=ink,fontSize=21.sp,fontWeight=FontWeight.SemiBold);Text(subtitle,color=muted,fontSize=10.sp)}
  }
 }
+private data class DownloadEntry(val id:Long,val title:String,val status:Int,val total:Long,val downloaded:Long,val localUri:String?)
+
+@Composable private fun DownloadsPage(ctx:Context){
+ var entries by remember{mutableStateOf(emptyList<DownloadEntry>())}
+ var loading by remember{mutableStateOf(false)}
+ val manager=remember{ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager}
+ fun refresh(){
+  loading=true
+  val result=runCatching{
+   manager.query(DownloadManager.Query()).use{cursor->
+    val rows=mutableListOf<DownloadEntry>()
+    val idCol=cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
+    val titleCol=cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)
+    val statusCol=cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+    val totalCol=cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+    val doneCol=cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+    val uriCol=cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
+    while(cursor.moveToNext()){
+     rows.add(DownloadEntry(cursor.getLong(idCol),cursor.getString(titleCol)?: "Downloaded file",cursor.getInt(statusCol),cursor.getLong(totalCol),cursor.getLong(doneCol),if(uriCol>=0)cursor.getString(uriCol) else null))
+    }
+    rows.sortedByDescending{it.id}
+   }
+  }.getOrDefault(emptyList())
+  entries=result
+  loading=false
+ }
+ LaunchedEffect(Unit){refresh()}
+ Column(Modifier.fillMaxSize().padding(horizontal=17.dp)){
+  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+   Column(Modifier.weight(1f)){Text("Downloads",color=ink,fontSize=19.sp,fontWeight=FontWeight.SemiBold);Text("${entries.size} files on this device",color=muted,fontSize=10.sp)}
+   IconButton(onClick={refresh()}){Icon(Icons.Default.Refresh,null,tint=coral)}
+   IconButton(onClick={runCatching{ctx.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))}.isSuccess.let{}}){Icon(Icons.Default.OpenInNew,null,tint=muted)}
+  }
+  Spacer(Modifier.height(10.dp))
+  if(entries.isEmpty()){
+   Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.Download,null,tint=faint,modifier=Modifier.size(38.dp));Spacer(Modifier.height(12.dp));Text(if(loading)"Loading downloads…" else "No downloads yet",color=muted,fontSize=12.sp);Spacer(Modifier.height(5.dp));Text("Files you download from websites appear here.",color=faint,fontSize=10.sp)}}
+  }else{
+   LazyColumn(verticalArrangement=Arrangement.spacedBy(9.dp),contentPadding=PaddingValues(bottom=24.dp)){
+    items(entries){entry->
+     val complete=entry.status==DownloadManager.STATUS_SUCCESSFUL
+     val failed=entry.status==DownloadManager.STATUS_FAILED
+     val status=when(entry.status){DownloadManager.STATUS_SUCCESSFUL->"Completed";DownloadManager.STATUS_FAILED->"Failed";DownloadManager.STATUS_PAUSED->"Paused";DownloadManager.STATUS_PENDING->"Waiting";else->"Downloading"}
+     Column(Modifier.fillMaxWidth().background(panel,RoundedCornerShape(15.dp)).border(1.dp,stroke,RoundedCornerShape(15.dp)).padding(13.dp)){
+      Row(verticalAlignment=Alignment.CenterVertically){
+       Box(Modifier.size(39.dp).background(surface,RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center){Icon(Icons.Default.InsertDriveFile,null,tint=if(complete)Color(0xFF78C69B) else if(failed)coral else amber,modifier=Modifier.size(20.dp))}
+       Spacer(Modifier.width(11.dp))
+       Column(Modifier.weight(1f)){
+        Text(entry.title,color=ink,fontSize=11.sp,fontWeight=FontWeight.Medium,maxLines=2,overflow=TextOverflow.Ellipsis)
+        Text(status+" · "+formatDownloadBytes(entry.downloaded)+(if(entry.total>0) " / "+formatDownloadBytes(entry.total) else ""),color=muted,fontSize=9.sp)
+       }
+       IconButton(onClick={manager.remove(entry.id);refresh()},modifier=Modifier.size(35.dp)){Icon(Icons.Default.DeleteOutline,null,tint=muted,modifier=Modifier.size(18.dp))}
+      }
+      if(!complete&&!failed&&entry.total>0){Spacer(Modifier.height(9.dp));LinearProgressIndicator(progress={entry.downloaded.toFloat()/entry.total.toFloat()},modifier=Modifier.fillMaxWidth().height(3.dp),color=coral,trackColor=surface)}
+      if(complete){Spacer(Modifier.height(8.dp));TextButton(onClick={
+       val uri=manager.getUriForDownloadedFile(entry.id)
+       if(uri!=null)runCatching{ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,manager.getMimeTypeForDownloadedFile(entry.id)?: "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))}
+      },contentPadding=PaddingValues(horizontal=4.dp,vertical=2.dp)){Text("Open file",color=coral,fontSize=10.sp)}}
+     }
+    }
+   }
+  }
+ }
+}
+private fun formatDownloadBytes(bytes:Long):String{
+ if(bytes<0)return "Unknown size"
+ if(bytes<1024)return "${bytes} B"
+ val kb=bytes/1024.0
+ if(kb<1024)return String.format(Locale.ROOT,"%.1f KB",kb)
+ val mb=kb/1024.0
+ if(mb<1024)return String.format(Locale.ROOT,"%.1f MB",mb)
+ return String.format(Locale.ROOT,"%.2f GB",mb/1024.0)
+}
+
 @Composable private fun SavedPagesPage(entries:List<String>,icon:androidx.compose.ui.graphics.vector.ImageVector,empty:String,open:(String)->Unit,clear:()->Unit){
  if(entries.isEmpty()) EmptyPage(empty,icon) else LazyColumn(Modifier.fillMaxSize().padding(horizontal=17.dp),contentPadding=PaddingValues(bottom=24.dp)){
   item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){TextButton(onClick=clear){Text("Clear all",color=coral)}}}
