@@ -155,8 +155,8 @@ class MainActivity:ComponentActivity(){
       "tabs"->TabsPage(tabs,active,{id->active=id;privateMode=tabs.firstOrNull{it.id==id}?.isPrivate?:false;page=if(tabs.firstOrNull{it.id==id}?.url.isNullOrBlank())"home" else "web"},{closeTab(it)},{newTab();page="home"},{newTab(true);page="home"},{tabs.toList().forEach{it.web?.apply{stopLoading();destroy()}};tabs.clear();newTab();page="home";persistTabs()})
       "settings"->SettingsPage(adBlock,night,desktop,{adBlock=it;save("adblock",it)},{night=it;save("night",it)},{v->desktop=v;save("desktop",v);tabs.forEach{t->t.web?.settings?.userAgentString=if(v)desktopAgent() else WebSettings.getDefaultUserAgent(ctx)}},{clearDataDialog=true})
       "downloads"->DownloadsPage(ctx)
-      "history"->SavedPagesPage(historyItems,Icons.Default.History,"No browsing history yet",{entry->go(entry.substringBefore("|"))},{historyItems=emptyList();scope.launch{ctx.store.edit{it.remove(stringPreferencesKey("history"))}}})
-      "bookmarks"->SavedPagesPage(bookmarkItems,Icons.Default.BookmarkBorder,"No bookmarks saved yet",{entry->go(entry.substringBefore("|"))},{bookmarkItems=emptyList();scope.launch{ctx.store.edit{it.remove(stringPreferencesKey("bookmarks"))}}})
+      "history"->SavedPagesPage(historyItems,Icons.Default.History,"No browsing history yet",{entry->go(entry.substringBefore("|"))},{entry->historyItems=historyItems.filterNot{it==entry};scope.launch{ctx.store.edit{prefs->prefs[stringPreferencesKey("history")]=historyItems.joinToString("\n")}}},{historyItems=emptyList();scope.launch{ctx.store.edit{it.remove(stringPreferencesKey("history"))}}})
+      "bookmarks"->SavedPagesPage(bookmarkItems,Icons.Default.BookmarkBorder,"No bookmarks saved yet",{entry->go(entry.substringBefore("|"))},{entry->bookmarkItems=bookmarkItems.filterNot{it==entry};scope.launch{ctx.store.edit{prefs->prefs[stringPreferencesKey("bookmarks")]=bookmarkItems.joinToString("\n")}}},{bookmarkItems=emptyList();scope.launch{ctx.store.edit{it.remove(stringPreferencesKey("bookmarks"))}}})
      }
     }
     if(page=="home"||page=="web")BottomBar(page,tabs.size,{current?.web?.goBack()},{current?.web?.goForward()},{page="home"},{page="tabs"},{menu=true})
@@ -455,10 +455,47 @@ private fun formatDownloadBytes(bytes:Long):String{
  return String.format(Locale.ROOT,"%.2f GB",mb/1024.0)
 }
 
-@Composable private fun SavedPagesPage(entries:List<String>,icon:androidx.compose.ui.graphics.vector.ImageVector,empty:String,open:(String)->Unit,clear:()->Unit){
- if(entries.isEmpty()) EmptyPage(empty,icon) else LazyColumn(Modifier.fillMaxSize().padding(horizontal=17.dp),contentPadding=PaddingValues(bottom=24.dp)){
-  item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){TextButton(onClick=clear){Text("Clear all",color=coral)}}}
-  items(entries){entry->val parts=entry.split("|",limit=2);Row(Modifier.fillMaxWidth().padding(bottom=9.dp).background(panel,RoundedCornerShape(14.dp)).border(1.dp,stroke,RoundedCornerShape(14.dp)).clickable{open(entry)}.padding(13.dp),verticalAlignment=Alignment.CenterVertically){Icon(icon,null,tint=amber,modifier=Modifier.size(21.dp));Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(parts.getOrElse(1){parts[0]},color=ink,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis);Text(parts[0],color=muted,fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)}}}
+@Composable private fun SavedPagesPage(entries:List<String>,icon:androidx.compose.ui.graphics.vector.ImageVector,empty:String,open:(String)->Unit,remove:(String)->Unit,clear:()->Unit){
+ var query by remember{mutableStateOf("")}
+ val filtered=entries.filter{entry->
+  val parts=entry.split("|",limit=2)
+  query.isBlank()||parts[0].contains(query,true)||parts.getOrElse(1){""}.contains(query,true)
+ }
+ Column(Modifier.fillMaxSize().padding(horizontal=17.dp)){
+  if(entries.isNotEmpty()){
+   OutlinedTextField(value=query,onValueChange={query=it},modifier=Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("Search saved pages",color=muted,fontSize=12.sp)},leadingIcon={Icon(Icons.Default.Search,null,tint=muted)},trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){Icon(Icons.Default.Close,null,tint=muted)}},shape=RoundedCornerShape(14.dp),colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=coral,unfocusedBorderColor=stroke,focusedTextColor=ink,unfocusedTextColor=ink,cursorColor=coral))
+   Spacer(Modifier.height(8.dp))
+   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+    Text("${filtered.size} of ${entries.size} items",color=muted,fontSize=10.sp,modifier=Modifier.weight(1f))
+    TextButton(onClick=clear,contentPadding=PaddingValues(horizontal=5.dp)){Text("Clear all",color=coral,fontSize=10.sp)}
+   }
+  }
+  if(filtered.isEmpty()){
+   Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
+    Column(horizontalAlignment=Alignment.CenterHorizontally){
+     Icon(icon,null,tint=faint,modifier=Modifier.size(34.dp))
+     Spacer(Modifier.height(10.dp))
+     Text(if(entries.isEmpty())empty else "No matching pages",color=muted,fontSize=12.sp)
+    }
+   }
+  }else{
+   LazyColumn(verticalArrangement=Arrangement.spacedBy(9.dp),contentPadding=PaddingValues(bottom=24.dp)){
+    items(filtered){entry->
+     val parts=entry.split("|",limit=2)
+     Row(Modifier.fillMaxWidth().background(panel,RoundedCornerShape(14.dp)).border(1.dp,stroke,RoundedCornerShape(14.dp)).padding(start=13.dp,end=5.dp,top=7.dp,bottom=7.dp),verticalAlignment=Alignment.CenterVertically){
+      Row(Modifier.weight(1f).clickable{open(entry)}.padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+       Icon(icon,null,tint=amber,modifier=Modifier.size(21.dp))
+       Spacer(Modifier.width(12.dp))
+       Column(Modifier.weight(1f)){
+        Text(parts.getOrElse(1){parts[0]},color=ink,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+        Text(parts[0],color=muted,fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+       }
+      }
+      IconButton(onClick={remove(entry)},modifier=Modifier.size(38.dp)){Icon(Icons.Default.DeleteOutline,null,tint=muted,modifier=Modifier.size(18.dp))}
+     }
+    }
+   }
+  }
  }
 }
 @Composable private fun EmptyPage(message:String,icon:androidx.compose.ui.graphics.vector.ImageVector,action:(()->Unit)?=null){
