@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
+import android.speech.RecognizerIntent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
@@ -28,6 +29,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -160,58 +163,70 @@ class MainActivity:ComponentActivity(){
 
 @Composable private fun HomePage(privateMode:Boolean,search:(String)->Unit,shortcut:(String)->Unit,tabs:()->Unit,settings:()->Unit,bookmarks:()->Unit,history:()->Unit){
  var query by remember{mutableStateOf("")}
- val links=listOf(Shortcut("Google","https://google.com","G",Color(0xFF8AB4F8)),Shortcut("YouTube","https://youtube.com","▶",Color(0xFFFF5555)),Shortcut("Wikipedia","https://wikipedia.org","W",ink),Shortcut("Reddit","https://reddit.com","r",Color(0xFFFF805A)),Shortcut("GitHub","https://github.com","⌘",ink),Shortcut("Instagram","https://instagram.com","◎",Color(0xFFE89AB8)))
- LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(start=20.dp,end=20.dp,top=17.dp,bottom=26.dp)){
-  item{
-   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-    Column(Modifier.weight(1f)){
-     Text("YOUR BROWSER",color=faint,fontSize=9.sp,fontWeight=FontWeight.Bold,letterSpacing=1.6.sp)
-     Spacer(Modifier.height(5.dp))
-     Text("Good morning.",color=ink,fontSize=26.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-0.6).sp)
+ val ctx=LocalContext.current
+ val links=listOf(Shortcut("Google","https://google.com","G",Color(0xFF8AB4F8)),Shortcut("YouTube","https://youtube.com","▶",Color(0xFFFF5555)),Shortcut("Wikipedia","https://wikipedia.org","W",ink),Shortcut("Reddit","https://reddit.com","r",Color(0xFFFF805A)),Shortcut("GitHub","https://github.com","⌘",ink))
+ Box(Modifier.fillMaxSize()){
+  Canvas(Modifier.fillMaxSize()){
+   drawRect(bg)
+   drawCircle(Brush.radialGradient(listOf(Color(0x332C3554),Color(0x182A243B),Color.Transparent),center=Offset(size.width*.50f,size.height*.22f),radius=size.width*.82f),radius=size.width*.82f,center=Offset(size.width*.50f,size.height*.22f))
+   drawCircle(Brush.radialGradient(listOf(Color(0x222D1D36),Color.Transparent),center=Offset(size.width*.10f,size.height*.66f),radius=size.width*.58f),radius=size.width*.58f,center=Offset(size.width*.10f,size.height*.66f))
+   for(i in 0..54){val x=((i*73+29)%997)/997f*size.width;val y=((i*137+41)%991)/991f*size.height;drawCircle(Color.White.copy(alpha=if(i%5==0).30f else .12f),radius=if(i%7==0)1.5f else .8f,center=Offset(x,y))}
+  }
+  LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(start=20.dp,end=20.dp,top=27.dp,bottom=118.dp)){
+   item{
+    Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
+     Text("floorp",color=ink,fontSize=34.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-1.8).sp)
+     Spacer(Modifier.height(4.dp))
+     Text("A BETTER WAY TO BROWSE",color=faint,fontSize=8.sp,fontWeight=FontWeight.Bold,letterSpacing=2.2.sp)
+     if(privateMode){Spacer(Modifier.height(13.dp));Row(Modifier.background(coralDim,RoundedCornerShape(30.dp)).padding(horizontal=12.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.VisibilityOff,null,tint=coral,modifier=Modifier.size(13.dp));Spacer(Modifier.width(6.dp));Text("PRIVATE SESSION",color=ink,fontSize=8.sp,letterSpacing=1.sp)}}
     }
-    Box(Modifier.size(42.dp).background(surface,CircleShape).border(1.dp,stroke,CircleShape),contentAlignment=Alignment.Center){Icon(Icons.Default.AccountCircle,null,tint=muted,modifier=Modifier.size(25.dp))}
+    Spacer(Modifier.height(34.dp))
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Section("SPEED DIAL");Spacer(Modifier.weight(1f));TextButton(onClick=tabs,contentPadding=PaddingValues(horizontal=5.dp)){Text("Manage",color=muted,fontSize=10.sp)}}
+    Spacer(Modifier.height(10.dp))
    }
-   Spacer(Modifier.height(22.dp))
-   Row(Modifier.fillMaxWidth().height(58.dp).background(Color(0xFF242429),RoundedCornerShape(18.dp)).border(1.dp,stroke,RoundedCornerShape(18.dp)).padding(start=15.dp,end=5.dp),verticalAlignment=Alignment.CenterVertically){
-    Icon(Icons.Default.Search,null,tint=coral,modifier=Modifier.size(21.dp));Spacer(Modifier.width(11.dp))
-    Box(Modifier.weight(1f)){if(query.isBlank())Text("Search or enter address",color=muted,fontSize=13.sp);BasicTextField(query,{query=it},singleLine=true,textStyle=androidx.compose.ui.text.TextStyle(color=ink,fontSize=13.sp),modifier=Modifier.fillMaxWidth())}
-    IconButton(onClick={search(query)},modifier=Modifier.size(38.dp)){Icon(Icons.Default.ArrowForward,null,tint=coral)}
+   items(links.chunked(3)){row->
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+     row.forEach{item->Column(Modifier.weight(1f).clickable{shortcut(item.url)}.padding(bottom=17.dp),horizontalAlignment=Alignment.CenterHorizontally){
+      Box(Modifier.size(48.dp).background(Color(0xCC25252B),CircleShape).border(1.dp,Color.White.copy(alpha=.10f),CircleShape),contentAlignment=Alignment.Center){Text(item.mark,color=item.tint,fontSize=20.sp,fontWeight=FontWeight.Bold)}
+      Spacer(Modifier.height(7.dp));Text(item.name,color=muted,fontSize=9.sp)
+     }}
+     if(row.size<3)Column(Modifier.weight(1f).padding(bottom=17.dp),horizontalAlignment=Alignment.CenterHorizontally){
+      Box(Modifier.size(48.dp).background(Color(0x6625252B),CircleShape).border(1.dp,stroke,CircleShape).clickable{tabs()},contentAlignment=Alignment.Center){Icon(Icons.Default.Add,null,tint=coral,modifier=Modifier.size(20.dp))}
+      Spacer(Modifier.height(7.dp));Text("Add",color=muted,fontSize=9.sp)
+     }
+     if(row.size==1)Spacer(Modifier.weight(1f))
+    }
    }
-   Spacer(Modifier.height(25.dp))
-   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Section("SPEED DIAL");Spacer(Modifier.weight(1f));TextButton(onClick=tabs,contentPadding=PaddingValues(horizontal=7.dp)){Text("Manage",color=muted,fontSize=10.sp)}}
-   Spacer(Modifier.height(8.dp))
+   item{
+    Spacer(Modifier.height(13.dp))
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Section("YOUR SPACE");Spacer(Modifier.weight(1f));Text("PERSONAL LIBRARY",color=faint,fontSize=8.sp,letterSpacing=1.sp)}
+    Spacer(Modifier.height(11.dp))
+    Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
+     MiniAction("Bookmarks",Icons.Default.BookmarkBorder,bookmarks,Modifier.weight(1f))
+     MiniAction("History",Icons.Default.History,history,Modifier.weight(1f))
+     MiniAction("Settings",Icons.Default.Tune,settings,Modifier.weight(1f))
+    }
+    Spacer(Modifier.height(25.dp))
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Section("DISCOVER");Spacer(Modifier.weight(1f));Text("A little inspiration",color=faint,fontSize=9.sp)}
+    Spacer(Modifier.height(11.dp))
+    Column(Modifier.fillMaxWidth().background(Color(0xD91D1D25),RoundedCornerShape(20.dp)).border(1.dp,Color.White.copy(alpha=.09f),RoundedCornerShape(20.dp)).padding(17.dp)){
+     Text("THE INTERNET  /  01",color=coral,fontSize=9.sp,fontWeight=FontWeight.Bold,letterSpacing=1.1.sp)
+     Spacer(Modifier.height(15.dp));Text("A quieter corner of the web.",color=ink,fontSize=20.sp,fontWeight=FontWeight.Medium,lineHeight=25.sp)
+     Spacer(Modifier.height(7.dp));Text("Your browser, your pace. Pick up where curiosity takes you.",color=muted,fontSize=11.sp,lineHeight=17.sp)
+    }
+    Spacer(Modifier.height(10.dp))
+    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+     DiscoverCard("Privacy","Your space stays yours",Icons.Default.Shield,Modifier.weight(1f))
+     DiscoverCard("Explore","Find something new",Icons.Default.Explore,Modifier.weight(1f))
+    }
+    Spacer(Modifier.height(18.dp));Text("FLOORP  ·  MADE FOR THE WAY YOU BROWSE",color=faint,fontSize=8.sp,letterSpacing=1.sp,modifier=Modifier.fillMaxWidth(),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+   }
   }
-  items(links.chunked(3)){row->
-   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-    row.forEach{item->Column(Modifier.weight(1f).clickable{shortcut(item.url)}.padding(bottom=13.dp),horizontalAlignment=Alignment.CenterHorizontally){
-     Box(Modifier.size(59.dp).background(surface,RoundedCornerShape(19.dp)).border(1.dp,stroke,RoundedCornerShape(19.dp)),contentAlignment=Alignment.Center){Text(item.mark,color=item.tint,fontSize=23.sp,fontWeight=FontWeight.Bold)}
-     Spacer(Modifier.height(8.dp));Text(item.name,color=muted,fontSize=10.sp)
-    }}
-    repeat(3-row.size){Spacer(Modifier.weight(1f))}
-   }
-  }
-  item{
-   Spacer(Modifier.height(10.dp));Section("YOUR SPACE");Spacer(Modifier.height(11.dp))
-   Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
-    MiniAction("Bookmarks",Icons.Default.BookmarkBorder,bookmarks,Modifier.weight(1f))
-    MiniAction("History",Icons.Default.History,history,Modifier.weight(1f))
-    MiniAction("Settings",Icons.Default.Tune,settings,Modifier.weight(1f))
-   }
-   Spacer(Modifier.height(25.dp))
-   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Section("DISCOVER");Spacer(Modifier.weight(1f));Text("Curated for you",color=faint,fontSize=9.sp)}
-   Spacer(Modifier.height(11.dp))
-   Column(Modifier.fillMaxWidth().background(Color(0xFF252329),RoundedCornerShape(20.dp)).border(1.dp,stroke,RoundedCornerShape(20.dp)).padding(17.dp)){
-    Text("THE INTERNET  /  01",color=coral,fontSize=9.sp,fontWeight=FontWeight.Bold,letterSpacing=1.1.sp)
-    Spacer(Modifier.height(15.dp));Text("A quieter corner of the web.",color=ink,fontSize=20.sp,fontWeight=FontWeight.Medium,lineHeight=25.sp)
-    Spacer(Modifier.height(7.dp));Text("Your browser, your pace. Pick up where curiosity takes you.",color=muted,fontSize=11.sp,lineHeight=17.sp)
-   }
-   Spacer(Modifier.height(10.dp))
-   Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
-    DiscoverCard("Privacy","Your space stays yours",Icons.Default.Shield,Modifier.weight(1f))
-    DiscoverCard("Explore","Find something new",Icons.Default.Explore,Modifier.weight(1f))
-   }
-   if(privateMode){Spacer(Modifier.height(13.dp));Row(Modifier.fillMaxWidth().background(coralDim,RoundedCornerShape(13.dp)).padding(13.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.VisibilityOff,null,tint=coral);Spacer(Modifier.width(9.dp));Text("Private tab session",color=ink,fontSize=11.sp)}}
-   Spacer(Modifier.height(17.dp));Text("FLOORP  ·  MADE FOR THE WAY YOU BROWSE",color=faint,fontSize=8.sp,letterSpacing=1.sp,modifier=Modifier.fillMaxWidth(),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+  Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal=17.dp,vertical=13.dp).height(56.dp).background(Color(0xF126262C),RoundedCornerShape(19.dp)).border(1.dp,Color.White.copy(alpha=.12f),RoundedCornerShape(19.dp)).padding(start=15.dp,end=5.dp),verticalAlignment=Alignment.CenterVertically){
+   Icon(Icons.Default.Search,null,tint=coral,modifier=Modifier.size(20.dp));Spacer(Modifier.width(11.dp))
+   Box(Modifier.weight(1f)){if(query.isBlank())Text("Search or enter address",color=muted,fontSize=12.sp);BasicTextField(query,{query=it},singleLine=true,textStyle=androidx.compose.ui.text.TextStyle(color=ink,fontSize=12.sp),modifier=Modifier.fillMaxWidth())}
+   IconButton(onClick={runCatching{ctx.startActivity(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM))}},modifier=Modifier.size(39.dp)){Icon(Icons.Default.Mic,null,tint=muted,modifier=Modifier.size(19.dp))}
+   IconButton(onClick={search(query)},modifier=Modifier.size(39.dp)){Icon(Icons.Default.ArrowForward,null,tint=coral)}
   }
  }
 }
