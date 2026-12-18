@@ -99,10 +99,13 @@ class MainActivity:ComponentActivity(){
   bookmarkItems=p[stringPreferencesKey("bookmarks")]?.split("\\n")?.filter{it.contains("|")}?:emptyList()
  }
  fun save(key:String,value:Boolean){scope.launch{ctx.store.edit{it[booleanPreferencesKey(key)]=value}}}
+ fun persistTabs(){val encoded=tabs.filter{it.url.isNotBlank()}.joinToString("\n"){Uri.encode(it.url)+"|"+Uri.encode(it.title)};scope.launch{ctx.store.edit{it[stringPreferencesKey("open_tabs")]=encoded}}}
  fun recordVisit(url:String,pageTitle:String){
   if(url.isBlank()||url=="about:blank"||privateMode)return
   val entry=url+"|"+pageTitle.replace("|"," ")
   historyItems=(listOf(entry)+historyItems.filterNot{it.substringBefore("|")==url}).take(200)
+  current?.let{it.url=url;it.title=pageTitle}
+  persistTabs()
   scope.launch{ctx.store.edit{prefs->
    val old=prefs[stringPreferencesKey("history")]?.split("\n")?:emptyList()
    prefs[stringPreferencesKey("history")]=(listOf(entry)+old.filterNot{it.substringBefore("|")==url}).take(200).joinToString("\n")
@@ -117,7 +120,7 @@ class MainActivity:ComponentActivity(){
    prefs[stringPreferencesKey("bookmarks")]=(listOf(entry)+old.filterNot{it.substringBefore("|")==address}).joinToString("\n")
   }}
  }
- fun newTab(isPrivate:Boolean=false){tabs.add(TabState(nextId++));active=tabs.last().id;privateMode=isPrivate;page="home";address=""}
+ fun newTab(isPrivate:Boolean=false){tabs.add(TabState(nextId++));active=tabs.last().id;privateMode=isPrivate;page="home";address="";persistTabs()}
  fun go(raw:String){
   val value=raw.trim()
   if(value.isEmpty())return
@@ -128,6 +131,7 @@ class MainActivity:ComponentActivity(){
   tabs.firstOrNull{it.id==id}?.web?.apply{stopLoading();destroy()}
   tabs.removeAll{it.id==id}
   if(tabs.isEmpty())newTab() else if(active==id)active=tabs.last().id
+  persistTabs()
  }
  BackHandler(page!="home"||menu||(current?.web?.canGoBack()==true)){
   when{menu->menu=false;page=="web"&&current?.web?.canGoBack()==true->current.web?.goBack();else->page="home"}
@@ -144,7 +148,7 @@ class MainActivity:ComponentActivity(){
     Box(Modifier.weight(1f).fillMaxWidth()){
      when(page){
       "home"->HomePage(privateMode,{go(it)},{go(it)},{page="tabs"},{page="settings"},{page="bookmarks"},{page="history"})
-      "web"->current?.let{BrowserView(ctx,it,adBlock,night,desktop,{progress=it},{title=it},{url->address=url;recordVisit(url,title)})}
+      "web"->current?.let{BrowserView(ctx,it,adBlock,night,desktop,{progress=it},{pageTitle->title=pageTitle;current?.title=pageTitle;persistTabs()},{url->address=url;current?.url=url;recordVisit(url,title)})}
       "tabs"->TabsPage(tabs,active,{id->active=id;page=if(tabs.firstOrNull{it.id==id}?.url.isNullOrBlank())"home" else "web"},{closeTab(it)},{newTab();page="home"},{newTab(true);page="home"})
       "settings"->SettingsPage(adBlock,night,desktop,{adBlock=it;save("adblock",it)},{night=it;save("night",it)},{v->desktop=v;save("desktop",v);tabs.forEach{t->t.web?.settings?.userAgentString=if(v)desktopAgent() else WebSettings.getDefaultUserAgent(ctx)}})
       "downloads"->EmptyPage("Downloads are managed by Android",Icons.Default.Download){runCatching{ctx.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))}}
