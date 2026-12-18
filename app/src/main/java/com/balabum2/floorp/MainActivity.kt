@@ -152,7 +152,7 @@ class MainActivity:ComponentActivity(){
      when(page){
       "home"->HomePage(privateMode,{go(it)},{go(it)},{page="tabs"},{page="settings"},{page="bookmarks"},{page="history"})
       "web"->current?.let{BrowserView(ctx,it,adBlock,night,desktop,{progress=it},{pageTitle->title=pageTitle;current?.title=pageTitle;persistTabs()},{url->address=url;current?.url=url;recordVisit(url,title)})}
-      "tabs"->TabsPage(tabs,active,{id->active=id;privateMode=tabs.firstOrNull{it.id==id}?.isPrivate?:false;page=if(tabs.firstOrNull{it.id==id}?.url.isNullOrBlank())"home" else "web"},{closeTab(it)},{newTab();page="home"},{newTab(true);page="home"})
+      "tabs"->TabsPage(tabs,active,{id->active=id;privateMode=tabs.firstOrNull{it.id==id}?.isPrivate?:false;page=if(tabs.firstOrNull{it.id==id}?.url.isNullOrBlank())"home" else "web"},{closeTab(it)},{newTab();page="home"},{newTab(true);page="home"},{tabs.toList().forEach{it.web?.apply{stopLoading();destroy()}};tabs.clear();newTab();page="home";persistTabs()})
       "settings"->SettingsPage(adBlock,night,desktop,{adBlock=it;save("adblock",it)},{night=it;save("night",it)},{v->desktop=v;save("desktop",v);tabs.forEach{t->t.web?.settings?.userAgentString=if(v)desktopAgent() else WebSettings.getDefaultUserAgent(ctx)}},{clearDataDialog=true})
       "downloads"->EmptyPage("Downloads are managed by Android",Icons.Default.Download){runCatching{ctx.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))}}
       "history"->SavedPagesPage(historyItems,Icons.Default.History,"No browsing history yet",{entry->go(entry.substringBefore("|"))},{historyItems=emptyList();scope.launch{ctx.store.edit{it.remove(stringPreferencesKey("history"))}}})
@@ -306,26 +306,42 @@ class MainActivity:ComponentActivity(){
   }}
  }
 }
-@Composable private fun TabsPage(tabs:List<TabState>,active:Int,select:(Int)->Unit,close:(Int)->Unit,new:()->Unit,privateTab:()->Unit){
+@Composable private fun TabsPage(tabs:List<TabState>,active:Int,select:(Int)->Unit,close:(Int)->Unit,new:()->Unit,privateTab:()->Unit,closeAll:()->Unit){
+ var query by remember{mutableStateOf("")}
+ var filter by remember{mutableStateOf("All")}
+ val visible=tabs.filter{tab->(filter=="All"||(filter=="Private"&&tab.isPrivate)||(filter=="Normal"&&!tab.isPrivate))&&(query.isBlank()||tab.title.contains(query,true)||tab.url.contains(query,true))}
  Column(Modifier.fillMaxSize().padding(horizontal=18.dp)){
   Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
    Button(onClick=new,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=coral),shape=RoundedCornerShape(13.dp)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(5.dp));Text("New tab")}
    OutlinedButton(onClick=privateTab,modifier=Modifier.weight(1f),shape=RoundedCornerShape(13.dp),border=BorderStroke(1.dp,stroke)){Icon(Icons.Default.VisibilityOff,null,tint=coral);Spacer(Modifier.width(5.dp));Text("Private",color=ink)}
   }
-  Spacer(Modifier.height(17.dp));Row(verticalAlignment=Alignment.CenterVertically){Section("OPEN TABS");Spacer(Modifier.weight(1f));Text(tabs.size.toString()+" total",color=faint,fontSize=10.sp)}
-  Spacer(Modifier.height(11.dp))
-  LazyColumn(verticalArrangement=Arrangement.spacedBy(11.dp),contentPadding=PaddingValues(bottom=25.dp)){
-   items(tabs.chunked(2)){row->Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
-    row.forEach{tab->Column(Modifier.weight(1f).background(if(tab.id==active)raised else panel,RoundedCornerShape(17.dp)).border(1.dp,if(tab.id==active)coral.copy(alpha=.55f) else stroke,RoundedCornerShape(17.dp)).clickable{select(tab.id)}.padding(12.dp)){
-     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(25.dp).background(surface,RoundedCornerShape(8.dp)),contentAlignment=Alignment.Center){Icon(Icons.Default.Language,null,tint=amber,modifier=Modifier.size(14.dp))};Spacer(Modifier.weight(1f));IconButton(onClick={close(tab.id)},modifier=Modifier.size(24.dp)){Icon(Icons.Default.Close,null,tint=muted,modifier=Modifier.size(15.dp))}}
-     Spacer(Modifier.height(15.dp));Text(tab.title,color=ink,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=2,minLines=2,overflow=TextOverflow.Ellipsis);Spacer(Modifier.height(5.dp));Text(tab.url.ifBlank{"Start page"},color=muted,fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis);Spacer(Modifier.height(10.dp));Text(if(tab.id==active)"ACTIVE" else "TAP TO SWITCH",color=if(tab.id==active)coral else faint,fontSize=8.sp,letterSpacing=1.sp)
+  Spacer(Modifier.height(15.dp))
+  OutlinedTextField(value=query,onValueChange={query=it},modifier=Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("Search open tabs",color=muted,fontSize=12.sp)},leadingIcon={Icon(Icons.Default.Search,null,tint=muted)},trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){Icon(Icons.Default.Close,null,tint=muted)}},shape=RoundedCornerShape(14.dp),colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=coral,unfocusedBorderColor=stroke,focusedTextColor=ink,unfocusedTextColor=ink,cursorColor=coral))
+  Spacer(Modifier.height(12.dp))
+  Row(verticalAlignment=Alignment.CenterVertically){
+   Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.weight(1f)){listOf("All","Normal","Private").forEach{choice->val selected=filter==choice;TextButton(onClick={filter=choice},contentPadding=PaddingValues(horizontal=9.dp,vertical=3.dp),colors=ButtonDefaults.textButtonColors(contentColor=if(selected)coral else muted)){Text(choice,fontSize=10.sp,fontWeight=if(selected)FontWeight.Bold else FontWeight.Normal)}}}
+   TextButton(onClick=closeAll,contentPadding=PaddingValues(horizontal=5.dp)){Text("Close all",color=coral,fontSize=10.sp)}
+  }
+  Row(verticalAlignment=Alignment.CenterVertically){Section("OPEN TABS");Spacer(Modifier.weight(1f));Text("${visible.size} of ${tabs.size}",color=faint,fontSize=10.sp)}
+  Spacer(Modifier.height(10.dp))
+  if(visible.isEmpty()){
+   Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.Tab,null,tint=faint,modifier=Modifier.size(30.dp));Spacer(Modifier.height(9.dp));Text(if(tabs.isEmpty())"No tabs open" else "No matching tabs",color=muted,fontSize=12.sp)}}
+  }else{
+   LazyColumn(verticalArrangement=Arrangement.spacedBy(11.dp),contentPadding=PaddingValues(bottom=25.dp)){
+    items(visible.chunked(2)){row->Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+     row.forEach{tab->Column(Modifier.weight(1f).background(if(tab.id==active)raised else panel,RoundedCornerShape(17.dp)).border(1.dp,if(tab.id==active)coral.copy(alpha=.55f) else stroke,RoundedCornerShape(17.dp)).clickable{select(tab.id)}.padding(12.dp)){
+      Box(Modifier.fillMaxWidth().height(86.dp).background(if(tab.isPrivate)Color(0xFF211B27) else Color(0xFF15171D),RoundedCornerShape(10.dp)),contentAlignment=Alignment.Center){
+       Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(if(tab.isPrivate)Icons.Default.VisibilityOff else Icons.Default.Language,null,tint=if(tab.isPrivate)coral else amber,modifier=Modifier.size(23.dp));Spacer(Modifier.height(5.dp));Text(if(tab.url.isBlank())"FLOORP START PAGE" else (Uri.parse(tab.url).host?:tab.url),color=muted,fontSize=8.sp,maxLines=1,overflow=TextOverflow.Ellipsis)}
+       IconButton(onClick={close(tab.id)},modifier=Modifier.align(Alignment.TopEnd).size(28.dp)){Icon(Icons.Default.Close,null,tint=muted,modifier=Modifier.size(15.dp))}
+      }
+      Spacer(Modifier.height(11.dp));Text(tab.title,color=ink,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=2,minLines=2,overflow=TextOverflow.Ellipsis);Spacer(Modifier.height(5.dp));Text(if(tab.isPrivate)"Private tab" else tab.url.ifBlank{"Start page"},color=muted,fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis);Spacer(Modifier.height(9.dp));Text(if(tab.id==active)"ACTIVE" else "TAP TO SWITCH",color=if(tab.id==active)coral else faint,fontSize=8.sp,letterSpacing=1.sp)
+     }}
+     if(row.size==1)Spacer(Modifier.weight(1f))
     }}
-    if(row.size==1)Spacer(Modifier.weight(1f))
-   }}
+   }
   }
  }
 }
-
 @Composable private fun SettingsPage(ad:Boolean,night:Boolean,desktop:Boolean,onAd:(Boolean)->Unit,onNight:(Boolean)->Unit,onDesktop:(Boolean)->Unit,onClearData:()->Unit){
  LazyColumn(Modifier.fillMaxSize().padding(horizontal=18.dp),contentPadding=PaddingValues(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
   item{SettingsGroup("BROWSING"){
