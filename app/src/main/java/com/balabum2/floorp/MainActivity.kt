@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -82,6 +83,8 @@ class MainActivity:ComponentActivity(){
  var desktop by remember{mutableStateOf(false)}
  var findDialog by remember{mutableStateOf(false)}
  var findText by remember{mutableStateOf("")}
+ var historyItems by remember{mutableStateOf(listOf<String>())}
+ var bookmarkItems by remember{mutableStateOf(listOf<String>())}
  val scope=rememberCoroutineScope()
  val current=tabs.firstOrNull{it.id==active}
  LaunchedEffect(Unit){
@@ -89,8 +92,12 @@ class MainActivity:ComponentActivity(){
   adBlock=p[booleanPreferencesKey("adblock")]?:true
   night=p[booleanPreferencesKey("night")]?:false
   desktop=p[booleanPreferencesKey("desktop")]?:false
+  historyItems=p[stringPreferencesKey("history")]?.split("\\n")?.filter{it.contains("|")}?:emptyList()
+  bookmarkItems=p[stringPreferencesKey("bookmarks")]?.split("\\n")?.filter{it.contains("|")}?:emptyList()
  }
  fun save(key:String,value:Boolean){scope.launch{ctx.store.edit{it[booleanPreferencesKey(key)]=value}}}
+ fun recordVisit(url:String,pageTitle:String){if(url.isBlank()||url=="about:blank"||privateMode)return;val entry=url+"|"+pageTitle.replace("|"," ");scope.launch{ctx.store.edit{p->val old=p[stringPreferencesKey("history")]?.split("\\n")?:emptyList();p[stringPreferencesKey("history")]=(listOf(entry)+old.filterNot{it.substringBefore("|")==url}).take(200).joinToString("\\n")}};historyItems=(listOf(entry)+historyItems.filterNot{it.substringBefore("|")==url}).take(200)}}
+ fun addBookmark(){if(address.isNotBlank()){val entry=address+"|"+title;scope.launch{ctx.store.edit{p->val old=p[stringPreferencesKey("bookmarks")]?.split("\\n")?:emptyList();p[stringPreferencesKey("bookmarks")]=(listOf(entry)+old.filterNot{it.substringBefore("|")==address}).joinToString("\\n")}};bookmarkItems=(listOf(entry)+bookmarkItems.filterNot{it.substringBefore("|")==address})}}
  fun newTab(isPrivate:Boolean=false){tabs.add(TabState(nextId++));active=tabs.last().id;privateMode=isPrivate;page="home";address=""}
  fun go(raw:String){
   val value=raw.trim()
@@ -118,12 +125,12 @@ class MainActivity:ComponentActivity(){
     Box(Modifier.weight(1f).fillMaxWidth()){
      when(page){
       "home"->HomePage(privateMode,{go(it)},{go(it)},{page="tabs"},{page="settings"},{page="bookmarks"},{page="history"})
-      "web"->current?.let{BrowserView(ctx,it,adBlock,night,desktop,{progress=it},{title=it},{address=it})}
+      "web"->current?.let{BrowserView(ctx,it,adBlock,night,desktop,{progress=it},{title=it},{url->address=url;recordVisit(url,title)})}
       "tabs"->TabsPage(tabs,active,{id->active=id;page=if(tabs.firstOrNull{it.id==id}?.url.isNullOrBlank())"home" else "web"},{closeTab(it)},{newTab();page="home"},{newTab(true);page="home"})
       "settings"->SettingsPage(adBlock,night,desktop,{adBlock=it;save("adblock",it)},{night=it;save("night",it)},{v->desktop=v;save("desktop",v);tabs.forEach{t->t.web?.settings?.userAgentString=if(v)desktopAgent() else WebSettings.getDefaultUserAgent(ctx)}})
       "downloads"->EmptyPage("Downloads are managed by Android",Icons.Default.Download){runCatching{ctx.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))}}
-      "history"->EmptyPage("Recently visited pages will appear here",Icons.Default.History)
-      "bookmarks"->EmptyPage("Pages you save will appear here",Icons.Default.BookmarkBorder)
+      "history"->SavedPagesPage(historyItems,Icons.Default.History,"No browsing history yet",{entry->go(entry.substringBefore("|"))},{historyItems=emptyList();scope.launch{ctx.store.edit{it.remove(stringPreferencesKey("history"))}}})
+      "bookmarks"->SavedPagesPage(bookmarkItems,Icons.Default.BookmarkBorder,"No bookmarks saved yet",{entry->go(entry.substringBefore("|"))},{bookmarkItems=emptyList();scope.launch{ctx.store.edit{it.remove(stringPreferencesKey("bookmarks"))}}})
      }
     }
     if(page=="home"||page=="web")BottomBar(page,tabs.size,{current?.web?.goBack()},{current?.web?.goForward()},{page="home"},{page="tabs"},{menu=true})
@@ -140,6 +147,7 @@ class MainActivity:ComponentActivity(){
       "Bookmarks"->page="bookmarks"
       "Downloads"->page="downloads"
       "Find in page"->findDialog=true
+      "Bookmark this page"->addBookmark()
       "Save as PDF"->{val pm=ctx.getSystemService(Context.PRINT_SERVICE) as PrintManager;current?.web?.createPrintDocumentAdapter("Floorp")?.let{pm.print("Floorp page",it,PrintAttributes.Builder().build())}}
       "Share"->{val i=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,address);ctx.startActivity(Intent.createChooser(i,"Share page"))}
      }
@@ -250,7 +258,7 @@ class MainActivity:ComponentActivity(){
    QuickToggle("Ad block",Icons.Default.Shield,ad,onAd,Modifier.weight(1f));QuickToggle("Night",Icons.Default.DarkMode,night,onNight,Modifier.weight(1f));QuickToggle("Desktop",Icons.Default.DesktopWindows,desktop,onDesktop,Modifier.weight(1f))
   }
   Spacer(Modifier.height(20.dp));Section("BROWSER")
-  val items=listOf("New tab" to Icons.Default.Add,"Private tab" to Icons.Default.VisibilityOff,"Tabs" to Icons.Default.Tab,"Bookmarks" to Icons.Default.BookmarkBorder,"History" to Icons.Default.History,"Downloads" to Icons.Default.Download,"Find in page" to Icons.Default.FindInPage,"Save as PDF" to Icons.Default.PictureAsPdf,"Share" to Icons.Default.Share,"Settings" to Icons.Default.Settings)
+  val items=listOf("Bookmark this page" to Icons.Default.BookmarkAdd,"New tab" to Icons.Default.Add,"Private tab" to Icons.Default.VisibilityOff,"Tabs" to Icons.Default.Tab,"Bookmarks" to Icons.Default.BookmarkBorder,"History" to Icons.Default.History,"Downloads" to Icons.Default.Download,"Find in page" to Icons.Default.FindInPage,"Save as PDF" to Icons.Default.PictureAsPdf,"Share" to Icons.Default.Share,"Settings" to Icons.Default.Settings)
   items.chunked(2).forEach{row->row.forEach{(name,icon)->
    Row(Modifier.fillMaxWidth().clickable{onAction(name)}.padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
     Box(Modifier.size(37.dp).background(surface,RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){Icon(icon,null,tint=if(name=="Private tab")coral else amber,modifier=Modifier.size(18.dp))}
@@ -317,6 +325,12 @@ class MainActivity:ComponentActivity(){
  Row(Modifier.fillMaxWidth().background(bg).padding(horizontal=13.dp,vertical=11.dp),verticalAlignment=Alignment.CenterVertically){
   IconButton(onClick=back,modifier=Modifier.size(39.dp)){Icon(Icons.Default.ArrowBack,null,tint=ink)}
   Spacer(Modifier.width(6.dp));Column{Text(title,color=ink,fontSize=21.sp,fontWeight=FontWeight.SemiBold);Text(subtitle,color=muted,fontSize=10.sp)}
+ }
+}
+@Composable private fun SavedPagesPage(entries:List<String>,icon:androidx.compose.ui.graphics.vector.ImageVector,empty:String,open:(String)->Unit,clear:()->Unit){
+ if(entries.isEmpty()) EmptyPage(empty,icon) else LazyColumn(Modifier.fillMaxSize().padding(horizontal=17.dp),contentPadding=PaddingValues(bottom=24.dp)){
+  item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){TextButton(onClick=clear){Text("Clear all",color=coral)}}}
+  items(entries){entry->val parts=entry.split("|",limit=2);Row(Modifier.fillMaxWidth().padding(bottom=9.dp).background(panel,RoundedCornerShape(14.dp)).border(1.dp,stroke,RoundedCornerShape(14.dp)).clickable{open(entry)}.padding(13.dp),verticalAlignment=Alignment.CenterVertically){Icon(icon,null,tint=amber,modifier=Modifier.size(21.dp));Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(parts.getOrElse(1){parts[0]},color=ink,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis);Text(parts[0],color=muted,fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)}}}
  }
 }
 @Composable private fun EmptyPage(message:String,icon:androidx.compose.ui.graphics.vector.ImageVector,action:(()->Unit)?=null){
