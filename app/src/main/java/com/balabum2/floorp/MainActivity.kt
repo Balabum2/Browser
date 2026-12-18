@@ -3,6 +3,7 @@ package com.balabum2.floorp
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
@@ -12,8 +13,8 @@ import android.print.PrintManager
 import android.view.ViewGroup
 import android.webkit.*
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -40,133 +41,301 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 private val Context.store by preferencesDataStore("floorp_settings")
-private val bg = Color(0xFF121214)
-private val surface = Color(0xFF202024)
-private val elevated = Color(0xFF29292E)
-private val coral = Color(0xFFFF3448)
-private val amber = Color(0xFFE08055)
-private val ink = Color(0xFFF5F5F7)
-private val muted = Color(0xFF9E9EA4)
-private val blockedHosts = setOf("doubleclick.net","googlesyndication.com","adservice.google.com","adnxs.com","taboola.com","outbrain.com")
+private val bg = Color(0xFF101012)
+private val panel = Color(0xFF19191D)
+private val surface = Color(0xFF222227)
+private val raised = Color(0xFF2B2B31)
+private val stroke = Color(0xFF34343B)
+private val coral = Color(0xFFFF4055)
+private val coralDim = Color(0xFF49212A)
+private val amber = Color(0xFFE6A16F)
+private val ink = Color(0xFFF4F2F3)
+private val muted = Color(0xFF99979F)
+private val faint = Color(0xFF696770)
+private val blockedHosts = setOf("doubleclick.net","googlesyndication.com","adservice.google.com","adnxs.com","taboola.com","outbrain.com","popads.net","popcash.net")
 private data class TabState(val id:Int,var title:String="New tab",var url:String="",var web:WebView?=null)
+private data class Shortcut(val name:String,val url:String,val mark:String,val tint:Color)
 
 class MainActivity:ComponentActivity(){
- override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);window.statusBarColor=android.graphics.Color.rgb(18,18,20);window.navigationBarColor=android.graphics.Color.rgb(18,18,20);setContent{BrowserApp()}}
+ override fun onCreate(savedInstanceState:Bundle?){
+  super.onCreate(savedInstanceState)
+  window.statusBarColor=android.graphics.Color.rgb(16,16,18)
+  window.navigationBarColor=android.graphics.Color.rgb(16,16,18)
+  setContent{BrowserApp()}
+ }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun BrowserApp(){
- val ctx= LocalContext.current
- val tabs= remember{ mutableStateListOf(TabState(1)) }
+ val ctx=LocalContext.current
+ val tabs=remember{mutableStateListOf(TabState(1))}
  var active by remember{mutableIntStateOf(1)}
- var next by remember{mutableIntStateOf(2)}
+ var nextId by remember{mutableIntStateOf(2)}
  var address by remember{mutableStateOf("")}
- var pageTitle by remember{mutableStateOf("Floorp")}
+ var title by remember{mutableStateOf("Floorp")}
  var progress by remember{mutableIntStateOf(0)}
- var home by remember{mutableStateOf(true)}
- var tabPage by remember{mutableStateOf(false)}
- var settingsPage by remember{mutableStateOf(false)}
+ var page by remember{mutableStateOf("home")}
  var menu by remember{mutableStateOf(false)}
  var privateMode by remember{mutableStateOf(false)}
  var adBlock by remember{mutableStateOf(true)}
  var night by remember{mutableStateOf(false)}
  var desktop by remember{mutableStateOf(false)}
  var findDialog by remember{mutableStateOf(false)}
- val scope= rememberCoroutineScope()
+ var findText by remember{mutableStateOf("")}
+ val scope=rememberCoroutineScope()
  val current=tabs.firstOrNull{it.id==active}
- LaunchedEffect(Unit){val p=ctx.store.data.first();adBlock=p[booleanPreferencesKey("adblock")]?:true;night=p[booleanPreferencesKey("night")]?:false}
- fun save(k:String,v:Boolean){scope.launch{ctx.store.edit{it[booleanPreferencesKey(k)]=v}}}
- fun openTab(isPrivate:Boolean=false){tabs.add(TabState(next++));active=tabs.last().id;privateMode=isPrivate;home=true;tabPage=false;address=""}
- fun navigate(raw:String){
-  val s=raw.trim();if(s.isEmpty())return
-  val url=if(Regex("^(https?://)?([\\w-]+\\.)+[a-zA-Z]{2,}(:[0-9]+)?(/.*)?$").matches(s)) {if(s.startsWith("http"))s else "https://"+s} else "https://www.google.com/search?q="+Uri.encode(s)
-  address=url;home=false;current?.let{it.url=url;it.web?.loadUrl(url)}
+ LaunchedEffect(Unit){
+  val p=ctx.store.data.first()
+  adBlock=p[booleanPreferencesKey("adblock")]?:true
+  night=p[booleanPreferencesKey("night")]?:false
+  desktop=p[booleanPreferencesKey("desktop")]?:false
  }
- BackHandler(tabPage||settingsPage||menu||(current?.web?.canGoBack()==true)){
-  when{settingsPage->settingsPage=false;menu->menu=false;tabPage->tabPage=false;else->current?.web?.goBack()}
+ fun save(key:String,value:Boolean){scope.launch{ctx.store.edit{it[booleanPreferencesKey(key)]=value}}}
+ fun newTab(private:Boolean=false){tabs.add(TabState(nextId++));active=tabs.last().id;privateMode=private;page="home";address=""}
+ fun go(raw:String){
+  val value=raw.trim()
+  if(value.isEmpty())return
+  val url=if(Regex("^(https?://)?([\\w-]+\\.)+[a-zA-Z]{2,}(:[0-9]+)?(/.*)?$").matches(value)){if(value.startsWith("http"))value else "https://"+value}else "https://www.google.com/search?q="+Uri.encode(value)
+  address=url;page="web";current?.let{it.url=url;it.web?.loadUrl(url)}
  }
- MaterialTheme(colorScheme=darkColorScheme(background=bg,surface=surface,primary=coral,onSurface=ink)){
-  Column(Modifier.fillMaxSize().background(bg)){
-   Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically){
-    Text("◉",color=coral,fontSize=24.sp,fontWeight=FontWeight.Bold);Spacer(Modifier.width(10.dp))
-    Text(if(home)"Floorp" else pageTitle,color=ink,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
-    IconButton(onClick={openTab()}){Icon(Icons.Default.Add,null,tint=ink)}
-    TextButton(onClick={tabPage=true}){Text(tabs.size.toString(),color=ink)}
-   }
-   if(progress in 1..99&&!home)LinearProgressIndicator(progress={progress/100f},modifier=Modifier.fillMaxWidth().height(2.dp),color=coral,trackColor=surface)
-   Box(Modifier.weight(1f).fillMaxWidth()){
-    when{
-     settingsPage->SettingsPage(adBlock,night,desktop,{settingsPage=false},{adBlock=it;save("adblock",it)},{night=it;save("night",it)},{desktop=it;tabs.forEach{t->t.web?.settings?.userAgentString=if(it)desktopAgent() else WebSettings.getDefaultUserAgent(ctx)}})
-     tabPage->TabsPage(tabs,active,{active=it;tabPage=false;home=tabs.first{t->t.id==it}.url.isBlank()},{id->tabs.firstOrNull{it.id==id}?.web?.destroy();tabs.removeAll{it.id==id};if(tabs.isEmpty())openTab();if(active==id)active=tabs.first().id},{openTab()},{openTab(true)})
-     home->HomePage({navigate(it)})
-     current!=null->BrowserView(ctx,current,adBlock,night,desktop,{progress=it},{pageTitle=it},{address=it})
-    }
-   }
-   if(!settingsPage&&!tabPage){
-    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=7.dp).height(48.dp).background(surface,RoundedCornerShape(26.dp)).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){
-     Icon(Icons.Default.Search,null,tint=muted);Spacer(Modifier.width(8.dp))
-     BasicTextField(address,{address=it},Modifier.weight(1f),singleLine=true,textStyle=androidx.compose.ui.text.TextStyle(color=ink,fontSize=14.sp),decorationBox={inner->if(address.isBlank())Text("Search or enter address",color=muted);inner()})
-     IconButton(onClick={navigate(address)}){Icon(Icons.Default.ArrowForward,null,tint=coral)}
-    }
-   }
-   Row(Modifier.fillMaxWidth().height(56.dp).background(Color(0xFF19191C)),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
-    BottomAction(Icons.Default.ArrowBack,"Back"){current?.web?.goBack()}
-    BottomAction(Icons.Default.ArrowForward,"Forward"){current?.web?.goForward()}
-    BottomAction(Icons.Default.Home,"Home"){home=true;settingsPage=false;tabPage=false}
-    BottomAction(Icons.Default.Tab,"Tabs"){tabPage=true}
-    BottomAction(Icons.Default.MoreHoriz,"Menu"){menu=true}
-   }
-  }
-  if(menu)ModalBottomSheet(onDismissRequest={menu=false},containerColor=surface,shape=RoundedCornerShape(topStart=24.dp,topEnd=24.dp)){
-   Column(Modifier.fillMaxWidth().padding(horizontal=18.dp)){
-    Text("Quick controls",color=ink,fontWeight=FontWeight.Bold);Spacer(Modifier.height(12.dp))
-    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-     ToggleTile("Ad block",adBlock,{adBlock=it;save("adblock",it)},Modifier.weight(1f))
-     ToggleTile("Night",night,{night=it;save("night",it)},Modifier.weight(1f))
-     ToggleTile("Desktop",desktop,{desktop=it;tabs.forEach{t->t.web?.settings?.userAgentString=if(it)desktopAgent() else WebSettings.getDefaultUserAgent(ctx)}},Modifier.weight(1f))
-    }
-    Spacer(Modifier.height(12.dp))
-    listOf("New private tab","Bookmarks","History","Downloads","Find in page","Save page as PDF","Share","Settings").forEach{item->
-     Row(Modifier.fillMaxWidth().clickable{menu=false;when(item){
-      "New private tab"->openTab(true)
-      "Settings"->settingsPage=true
-      "Downloads"->ctx.startActivity(android.content.Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
-      "Find in page"->findDialog=true
-      "Save page as PDF"->{val pm=ctx.getSystemService(Context.PRINT_SERVICE) as PrintManager;current?.web?.createPrintDocumentAdapter("Floorp")?.let{pm.print("Floorp page",it,PrintAttributes.Builder().build())}}
-      "Share"->{val i=android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT,address);ctx.startActivity(android.content.Intent.createChooser(i,"Share page"))}
-     }}.padding(vertical=13.dp),verticalAlignment=Alignment.CenterVertically){
-      Icon(when(item){"Downloads"->Icons.Default.Download;"History"->Icons.Default.History;"Bookmarks"->Icons.Default.Bookmark;"Settings"->Icons.Default.Settings;"Share"->Icons.Default.Share;else->Icons.Default.OpenInNew},null,tint=amber)
-      Spacer(Modifier.width(14.dp));Text(item,color=ink)
+ fun closeTab(id:Int){
+  tabs.firstOrNull{it.id==id}?.web?.apply{stopLoading();destroy()}
+  tabs.removeAll{it.id==id}
+  if(tabs.isEmpty())newTab() else if(active==id)active=tabs.last().id
+ }
+ BackHandler(page!="home"||menu||(current?.web?.canGoBack()==true)){
+  when{menu->menu=false;page=="web"&&current?.web?.canGoBack()==true->current.web?.goBack();else->page="home"}
+ }
+ MaterialTheme(colorScheme=darkColorScheme(background=bg,surface=panel,primary=coral,onSurface=ink,onBackground=ink,secondary=amber,outline=stroke)){
+  Box(Modifier.fillMaxSize().background(bg)){
+   Column(Modifier.fillMaxSize()){
+    if(page=="web") BrowserTop(title,address,progress,privateMode,{address=it},{go(address)},{page="home"},{current?.web?.reload()})
+    else if(page!="home") PageHeader(
+     when(page){"tabs"->"Your tabs";"settings"->"Settings";"history"->"History";"bookmarks"->"Bookmarks";else->"Downloads"},
+     when(page){"tabs"->tabs.size.toString()+" tabs open";"settings"->"Make Floorp yours";else->"Your browser library"},
+     {page="home"}
+    )
+    Box(Modifier.weight(1f).fillMaxWidth()){
+     when(page){
+      "home"->HomePage(privateMode,{go(it)},{go(it)},{page="tabs"},{page="settings"},{page="bookmarks"},{page="history"})
+      "web"->current?.let{BrowserView(ctx,it,adBlock,night,desktop,{progress=it},{title=it},{address=it})}
+      "tabs"->TabsPage(tabs,active,{id->active=id;page=if(tabs.firstOrNull{it.id==id}?.url.isNullOrBlank())"home" else "web"},{closeTab(it)},{newTab();page="home"},{newTab(true);page="home"})
+      "settings"->SettingsPage(adBlock,night,desktop,{adBlock=it;save("adblock",it)},{night=it;save("night",it)},{v->desktop=v;save("desktop",v);tabs.forEach{t->t.web?.settings?.userAgentString=if(v)desktopAgent() else WebSettings.getDefaultUserAgent(ctx)}})
+      "downloads"->EmptyPage("Downloads are managed by Android",Icons.Default.Download){runCatching{ctx.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))}}
+      "history"->EmptyPage("Recently visited pages will appear here",Icons.Default.History)
+      "bookmarks"->EmptyPage("Pages you save will appear here",Icons.Default.BookmarkBorder)
      }
-    };Spacer(Modifier.height(20.dp))
+    }
+    if(page=="home"||page=="web")BottomBar(page,tabs.size,{current?.web?.goBack()},{current?.web?.goForward()},{page="home"},{page="tabs"},{menu=true})
    }
+   if(menu)ModalBottomSheet(onDismissRequest={menu=false},containerColor=panel,contentColor=ink,shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),dragHandle={BottomSheetDefaults.DragHandle(color=faint)}){
+    QuickMenu(adBlock,night,desktop,{adBlock=it;save("adblock",it)},{night=it;save("night",it)},{v->desktop=v;save("desktop",v);tabs.forEach{t->t.web?.settings?.userAgentString=if(v)desktopAgent() else WebSettings.getDefaultUserAgent(ctx)}},{action->
+     menu=false
+     when(action){
+      "New tab"->newTab()
+      "Private tab"->newTab(true)
+      "Tabs"->page="tabs"
+      "Settings"->page="settings"
+      "History"->page="history"
+      "Bookmarks"->page="bookmarks"
+      "Downloads"->page="downloads"
+      "Find in page"->findDialog=true
+      "Save as PDF"->{val pm=ctx.getSystemService(Context.PRINT_SERVICE) as PrintManager;current?.web?.createPrintDocumentAdapter("Floorp")?.let{pm.print("Floorp page",it,PrintAttributes.Builder().build())}}
+      "Share"->{val i=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,address);ctx.startActivity(Intent.createChooser(i,"Share page"))}
+     }
+    })
+   }
+   if(findDialog)AlertDialog(onDismissRequest={findDialog=false},containerColor=panel,title={Text("Find in page")},text={OutlinedTextField(findText,{findText=it;current?.web?.findAllAsync(it)},label={Text("Search text")})},confirmButton={TextButton(onClick={current?.web?.clearMatches();findDialog=false}){Text("Done")}})
   }
-  if(findDialog)AlertDialog(onDismissRequest={findDialog=false},title={Text("Find in page")},text={var q by remember{mutableStateOf("")};OutlinedTextField(q,{q=it;current?.web?.findAllAsync(it)},label={Text("Search text")})},confirmButton={TextButton(onClick={findDialog=false}){Text("Close")}})
  }
 }
 
-@Composable private fun BottomAction(icon:androidx.compose.ui.graphics.vector.ImageVector,label:String,click:()->Unit){TextButton(onClick=click){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(icon,null,tint=ink,modifier=Modifier.size(20.dp));Text(label,color=muted,fontSize=9.sp)}}}
-
-@Composable private fun HomePage(open:(String)->Unit){
+@Composable private fun HomePage(private:Boolean,search:(String)->Unit,shortcut:(String)->Unit,tabs:()->Unit,settings:()->Unit,bookmarks:()->Unit,history:()->Unit){
  var query by remember{mutableStateOf("")}
- val links=listOf("Google" to "https://google.com","YouTube" to "https://youtube.com","Wikipedia" to "https://wikipedia.org","Facebook" to "https://facebook.com","Reddit" to "https://reddit.com","GitHub" to "https://github.com")
- LazyColumn(Modifier.fillMaxSize().padding(horizontal=16.dp)){
+ val links=listOf(Shortcut("Google","https://google.com","G",Color(0xFF8AB4F8)),Shortcut("YouTube","https://youtube.com","▶",Color(0xFFFF5555)),Shortcut("Wikipedia","https://wikipedia.org","W",ink),Shortcut("Reddit","https://reddit.com","r",Color(0xFFFF805A)),Shortcut("GitHub","https://github.com","⌘",ink),Shortcut("Instagram","https://instagram.com","◎",Color(0xFFE89AB8)))
+ LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(start=20.dp,end=20.dp,top=17.dp,bottom=26.dp)){
   item{
-   Spacer(Modifier.height(34.dp));Text("Floorp",color=ink,fontSize=36.sp,fontWeight=FontWeight.Light,modifier=Modifier.fillMaxWidth(),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
-   Text("A calmer way to explore",color=muted,fontSize=12.sp,modifier=Modifier.fillMaxWidth(),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
-   Spacer(Modifier.height(22.dp))
-   Row(Modifier.fillMaxWidth().background(surface,RoundedCornerShape(24.dp)).padding(13.dp),verticalAlignment=Alignment.CenterVertically){
-    Icon(Icons.Default.Search,null,tint=coral);Spacer(Modifier.width(8.dp))
-    BasicTextField(query,{query=it},Modifier.weight(1f),singleLine=true,textStyle=androidx.compose.ui.text.TextStyle(color=ink),decorationBox={inner->if(query.isEmpty())Text("Search or enter address",color=muted);inner()})
-    IconButton(onClick={open(query)}){Icon(Icons.Default.ArrowForward,null,tint=coral)}
+   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+    Column(Modifier.weight(1f)){
+     Text("YOUR BROWSER",color=faint,fontSize=9.sp,fontWeight=FontWeight.Bold,letterSpacing=1.6.sp)
+     Spacer(Modifier.height(5.dp))
+     Text("Good morning.",color=ink,fontSize=26.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-0.6).sp)
+    }
+    Box(Modifier.size(42.dp).background(surface,CircleShape).border(1.dp,stroke,CircleShape),contentAlignment=Alignment.Center){Icon(Icons.Default.AccountCircle,null,tint=muted,modifier=Modifier.size(25.dp))}
    }
-   Spacer(Modifier.height(24.dp));Text("SPEED DIAL",color=muted,fontSize=11.sp,fontWeight=FontWeight.Bold)
+   Spacer(Modifier.height(22.dp))
+   Row(Modifier.fillMaxWidth().height(58.dp).background(Color(0xFF242429),RoundedCornerShape(18.dp)).border(1.dp,stroke,RoundedCornerShape(18.dp)).padding(start=15.dp,end=5.dp),verticalAlignment=Alignment.CenterVertically){
+    Icon(Icons.Default.Search,null,tint=coral,modifier=Modifier.size(21.dp));Spacer(Modifier.width(11.dp))
+    Box(Modifier.weight(1f)){if(query.isBlank())Text("Search or enter address",color=muted,fontSize=13.sp);BasicTextField(query,{query=it},singleLine=true,textStyle=androidx.compose.ui.text.TextStyle(color=ink,fontSize=13.sp),modifier=Modifier.fillMaxWidth())}
+    IconButton(onClick={search(query)},modifier=Modifier.size(38.dp)){Icon(Icons.Default.ArrowForward,null,tint=coral)}
+   }
+   Spacer(Modifier.height(25.dp))
+   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Section("SPEED DIAL");Spacer(Modifier.weight(1f));TextButton(onClick=tabs,contentPadding=PaddingValues(horizontal=7.dp)){Text("Manage",color=muted,fontSize=10.sp)}}
+   Spacer(Modifier.height(8.dp))
   }
-  items(links.chunked(3)){row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){row.forEach{(name,url)->Column(Modifier.weight(1f).clickable{open(url)}.padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally){Box(Modifier.size(48.dp).background(elevated,CircleShape),contentAlignment=Alignment.Center){Text(name.take(1),color=coral,fontSize=20.sp,fontWeight=FontWeight.Bold)};Text(name,color=ink,fontSize=11.sp)}}}}
+  items(links.chunked(3)){row->
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+    row.forEach{item->Column(Modifier.weight(1f).clickable{shortcut(item.url)}.padding(bottom=13.dp),horizontalAlignment=Alignment.CenterHorizontally){
+     Box(Modifier.size(59.dp).background(surface,RoundedCornerShape(19.dp)).border(1.dp,stroke,RoundedCornerShape(19.dp)),contentAlignment=Alignment.Center){Text(item.mark,color=item.tint,fontSize=23.sp,fontWeight=FontWeight.Bold)}
+     Spacer(Modifier.height(8.dp));Text(item.name,color=muted,fontSize=10.sp)
+    }}
+    repeat(3-row.size){Spacer(Modifier.weight(1f))}
+   }
+  }
   item{
-   Spacer(Modifier.height(20.dp));Text("DISCOVER",color=muted,fontSize=11.sp,fontWeight=FontWeight.Bold)
-   listOf("Explore the web with fewer distractions","Your tabs, bookmarks and downloads in one place","Private browsing stays on this device").forEach{title->Row(Modifier.fillMaxWidth().padding(vertical=5.dp).background(surface,RoundedCornerShape(13.dp)).padding(15.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.Public,null,tint=amber);Spacer(Modifier.width(12.dp));Text(title,color=ink,fontSize=13.sp)}}
+   Spacer(Modifier.height(10.dp));Section("YOUR SPACE");Spacer(Modifier.height(11.dp))
+   Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
+    MiniAction("Bookmarks",Icons.Default.BookmarkBorder,bookmarks,Modifier.weight(1f))
+    MiniAction("History",Icons.Default.History,history,Modifier.weight(1f))
+    MiniAction("Settings",Icons.Default.Tune,settings,Modifier.weight(1f))
+   }
+   Spacer(Modifier.height(25.dp))
+   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Section("DISCOVER");Spacer(Modifier.weight(1f));Text("Curated for you",color=faint,fontSize=9.sp)}
+   Spacer(Modifier.height(11.dp))
+   Column(Modifier.fillMaxWidth().background(Color(0xFF252329),RoundedCornerShape(20.dp)).border(1.dp,stroke,RoundedCornerShape(20.dp)).padding(17.dp)){
+    Text("THE INTERNET  /  01",color=coral,fontSize=9.sp,fontWeight=FontWeight.Bold,letterSpacing=1.1.sp)
+    Spacer(Modifier.height(15.dp));Text("A quieter corner of the web.",color=ink,fontSize=20.sp,fontWeight=FontWeight.Medium,lineHeight=25.sp)
+    Spacer(Modifier.height(7.dp));Text("Your browser, your pace. Pick up where curiosity takes you.",color=muted,fontSize=11.sp,lineHeight=17.sp)
+   }
+   Spacer(Modifier.height(10.dp))
+   Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+    DiscoverCard("Privacy","Your space stays yours",Icons.Default.Shield,Modifier.weight(1f))
+    DiscoverCard("Explore","Find something new",Icons.Default.Explore,Modifier.weight(1f))
+   }
+   if(private){Spacer(Modifier.height(13.dp));Row(Modifier.fillMaxWidth().background(coralDim,RoundedCornerShape(13.dp)).padding(13.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.VisibilityOff,null,tint=coral);Spacer(Modifier.width(9.dp));Text("Private tab session",color=ink,fontSize=11.sp)}}
+   Spacer(Modifier.height(17.dp));Text("FLOORP  ·  MADE FOR THE WAY YOU BROWSE",color=faint,fontSize=8.sp,letterSpacing=1.sp,modifier=Modifier.fillMaxWidth(),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
   }
+ }
+}
+
+@Composable private fun BrowserTop(title:String,address:String,progress:Int,private:Boolean,onAddress:(String)->Unit,go:()->Unit,home:()->Unit,refresh:()->Unit){
+ Column(Modifier.fillMaxWidth().background(bg).padding(horizontal=14.dp,vertical=8.dp)){
+  Row(Modifier.fillMaxWidth().height(36.dp),verticalAlignment=Alignment.CenterVertically){
+   IconButton(onClick=home,modifier=Modifier.size(35.dp)){Icon(Icons.Default.Home,null,tint=muted)}
+   Spacer(Modifier.width(7.dp));Column(Modifier.weight(1f)){
+    Text(title.ifBlank{"New tab"},color=ink,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+    Text(if(private)"PRIVATE BROWSING" else "FLOORP BROWSER",color=if(private)coral else faint,fontSize=8.sp,letterSpacing=1.sp)
+   }
+   IconButton(onClick=refresh,modifier=Modifier.size(35.dp)){Icon(Icons.Default.Refresh,null,tint=muted,modifier=Modifier.size(19.dp))}
+  }
+  Spacer(Modifier.height(7.dp))
+  Row(Modifier.fillMaxWidth().height(47.dp).background(surface,RoundedCornerShape(15.dp)).border(1.dp,stroke,RoundedCornerShape(15.dp)).padding(start=12.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically){
+   Icon(Icons.Default.Lock,null,tint=if(address.startsWith("https"))Color(0xFF78C69B) else muted,modifier=Modifier.size(15.dp));Spacer(Modifier.width(8.dp))
+   Box(Modifier.weight(1f)){if(address.isBlank())Text("Search or enter address",color=muted,fontSize=11.sp);BasicTextField(address,onAddress,singleLine=true,textStyle=androidx.compose.ui.text.TextStyle(color=ink,fontSize=11.sp),modifier=Modifier.fillMaxWidth())}
+   IconButton(onClick=go,modifier=Modifier.size(35.dp)){Icon(Icons.Default.ArrowForward,null,tint=coral)}
+  }
+  if(progress in 1..99){Spacer(Modifier.height(6.dp));LinearProgressIndicator(progress={progress/100f},modifier=Modifier.fillMaxWidth().height(2.dp),color=coral,trackColor=surface)}
+ }
+}
+
+@Composable private fun BottomBar(page:String,count:Int,back:()->Unit,forward:()->Unit,home:()->Unit,tabs:()->Unit,menu:()->Unit){
+ Row(Modifier.fillMaxWidth().height(66.dp).background(panel).border(.5.dp,stroke),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
+  BottomItem(Icons.Default.ArrowBack,"Back",false,back)
+  BottomItem(Icons.Default.ArrowForward,"Forward",false,forward)
+  BottomItem(Icons.Default.Home,"Home",page=="home",home)
+  Box{BottomItem(Icons.Default.Tab,"Tabs",page=="tabs",tabs);Box(Modifier.align(Alignment.TopEnd).padding(top=4.dp,end=7.dp).size(15.dp).background(coral,CircleShape),contentAlignment=Alignment.Center){Text(count.toString(),color=Color.White,fontSize=8.sp,fontWeight=FontWeight.Bold)}}
+  BottomItem(Icons.Default.MoreHoriz,"Menu",false,menu)
+ }
+}
+@Composable private fun BottomItem(icon:androidx.compose.ui.graphics.vector.ImageVector,label:String,selected:Boolean,click:()->Unit){
+ Column(Modifier.width(62.dp).fillMaxHeight().clickable{click()}.padding(top=8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+  Icon(icon,null,tint=if(selected)coral else muted,modifier=Modifier.size(20.dp));Spacer(Modifier.height(3.dp));Text(label,color=if(selected)ink else faint,fontSize=9.sp)
+ }
+}
+
+@Composable private fun QuickMenu(ad:Boolean,night:Boolean,desktop:Boolean,onAd:(Boolean)->Unit,onNight:(Boolean)->Unit,onDesktop:(Boolean)->Unit,onAction:(String)->Unit){
+ Column(Modifier.fillMaxWidth().padding(horizontal=19.dp).padding(bottom=23.dp)){
+  Text("Quick controls",color=ink,fontSize=20.sp,fontWeight=FontWeight.SemiBold);Text("Your browser at a glance",color=muted,fontSize=10.sp)
+  Spacer(Modifier.height(16.dp));Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
+   QuickToggle("Ad block",Icons.Default.Shield,ad,onAd,Modifier.weight(1f));QuickToggle("Night",Icons.Default.DarkMode,night,onNight,Modifier.weight(1f));QuickToggle("Desktop",Icons.Default.DesktopWindows,desktop,onDesktop,Modifier.weight(1f))
+  }
+  Spacer(Modifier.height(20.dp));Section("BROWSER")
+  val items=listOf("New tab" to Icons.Default.Add,"Private tab" to Icons.Default.VisibilityOff,"Tabs" to Icons.Default.Tab,"Bookmarks" to Icons.Default.BookmarkBorder,"History" to Icons.Default.History,"Downloads" to Icons.Default.Download,"Find in page" to Icons.Default.FindInPage,"Save as PDF" to Icons.Default.PictureAsPdf,"Share" to Icons.Default.Share,"Settings" to Icons.Default.Settings)
+  items.chunked(2).forEach{row->row.forEach{(name,icon)->
+   Row(Modifier.fillMaxWidth().clickable{onAction(name)}.padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
+    Box(Modifier.size(37.dp).background(surface,RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){Icon(icon,null,tint=if(name=="Private tab")coral else amber,modifier=Modifier.size(18.dp))}
+    Spacer(Modifier.width(12.dp));Text(name,color=ink,fontSize=12.sp,modifier=Modifier.weight(1f));Icon(Icons.Default.ChevronRight,null,tint=faint,modifier=Modifier.size(17.dp))
+   }
+  }}
+ }
+}
+@Composable private fun TabsPage(tabs:List<TabState>,active:Int,select:(Int)->Unit,close:(Int)->Unit,new:()->Unit,privateTab:()->Unit){
+ Column(Modifier.fillMaxSize().padding(horizontal=18.dp)){
+  Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
+   Button(onClick=new,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=coral),shape=RoundedCornerShape(13.dp)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(5.dp));Text("New tab")}
+   OutlinedButton(onClick=privateTab,modifier=Modifier.weight(1f),shape=RoundedCornerShape(13.dp),border=BorderStroke(1.dp,stroke)){Icon(Icons.Default.VisibilityOff,null,tint=coral);Spacer(Modifier.width(5.dp));Text("Private",color=ink)}
+  }
+  Spacer(Modifier.height(17.dp));Row(verticalAlignment=Alignment.CenterVertically){Section("OPEN TABS");Spacer(Modifier.weight(1f));Text(tabs.size.toString()+" total",color=faint,fontSize=10.sp)}
+  Spacer(Modifier.height(11.dp))
+  LazyColumn(verticalArrangement=Arrangement.spacedBy(11.dp),contentPadding=PaddingValues(bottom=25.dp)){
+   items(tabs.chunked(2)){row->Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+    row.forEach{tab->Column(Modifier.weight(1f).background(if(tab.id==active)raised else panel,RoundedCornerShape(17.dp)).border(1.dp,if(tab.id==active)coral.copy(alpha=.55f) else stroke,RoundedCornerShape(17.dp)).clickable{select(tab.id)}.padding(12.dp)){
+     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(25.dp).background(surface,RoundedCornerShape(8.dp)),contentAlignment=Alignment.Center){Icon(Icons.Default.Language,null,tint=amber,modifier=Modifier.size(14.dp))};Spacer(Modifier.weight(1f));IconButton(onClick={close(tab.id)},modifier=Modifier.size(24.dp)){Icon(Icons.Default.Close,null,tint=muted,modifier=Modifier.size(15.dp))}}
+     Spacer(Modifier.height(15.dp));Text(tab.title,color=ink,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=2,minLines=2,overflow=TextOverflow.Ellipsis);Spacer(Modifier.height(5.dp));Text(tab.url.ifBlank{"Start page"},color=muted,fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis);Spacer(Modifier.height(10.dp));Text(if(tab.id==active)"ACTIVE" else "TAP TO SWITCH",color=if(tab.id==active)coral else faint,fontSize=8.sp,letterSpacing=1.sp)
+    }}
+    if(row.size==1)Spacer(Modifier.weight(1f))
+   }}
+  }
+ }
+}
+
+@Composable private fun SettingsPage(ad:Boolean,night:Boolean,desktop:Boolean,onAd:(Boolean)->Unit,onNight:(Boolean)->Unit,onDesktop:(Boolean)->Unit){
+ LazyColumn(Modifier.fillMaxSize().padding(horizontal=18.dp),contentPadding=PaddingValues(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
+  item{SettingsGroup("BROWSING"){
+   SettingSwitch("Ad blocking","Block known advertising and tracking hosts",Icons.Default.Shield,ad,onAd)
+   SettingSwitch("Night browsing","Use darker surfaces while browsing",Icons.Default.DarkMode,night,onNight)
+   SettingSwitch("Desktop site","Request desktop versions of websites",Icons.Default.DesktopWindows,desktop,onDesktop)
+  }}
+  item{SettingsGroup("APPEARANCE"){
+   SettingRow("Theme","Dark graphite",Icons.Default.Palette);SettingRow("Accent color","Floorp coral",Icons.Default.ColorLens);SettingRow("Toolbar position","Bottom navigation",Icons.Default.ViewCarousel);SettingRow("Home page","Speed dial and Discover",Icons.Default.Home)
+  }}
+  item{SettingsGroup("PRIVACY & SECURITY"){
+   SettingRow("Clear browsing data","History, cookies and cached files",Icons.Default.Delete);SettingRow("Site permissions","Camera, location and notifications",Icons.Default.Security);SettingRow("Safe browsing","Android WebView protection",Icons.Default.Lock)
+  }}
+  item{SettingsGroup("DOWNLOADS & DATA"){SettingRow("Download location","Public Downloads folder",Icons.Default.Download);SettingRow("Data saver","Reduce unnecessary page loading",Icons.Default.DataUsage)}}
+  item{SettingsGroup("ABOUT FLOORP"){SettingRow("Floorp Browser","Version 1.0.0 · Android",Icons.Default.Info)}}
+ }
+}
+@Composable private fun SettingsGroup(title:String,content:@Composable ColumnScope.()->Unit){
+ Column{Text(title,color=amber,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.2.sp,modifier=Modifier.padding(start=4.dp,bottom=8.dp));Column(Modifier.fillMaxWidth().background(panel,RoundedCornerShape(17.dp)).border(1.dp,stroke,RoundedCornerShape(17.dp)).padding(horizontal=13.dp),content=content)}
+}
+@Composable private fun SettingSwitch(title:String,subtitle:String,icon:androidx.compose.ui.graphics.vector.ImageVector,value:Boolean,onChange:(Boolean)->Unit){
+ Row(Modifier.fillMaxWidth().padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
+  Box(Modifier.size(35.dp).background(surface,RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center){Icon(icon,null,tint=amber,modifier=Modifier.size(18.dp))}
+  Spacer(Modifier.width(10.dp));Column(Modifier.weight(1f)){Text(title,color=ink,fontSize=12.sp,fontWeight=FontWeight.Medium);Text(subtitle,color=muted,fontSize=9.sp)}
+  Switch(value,onChange,colors=SwitchDefaults.colors(checkedTrackColor=coral,checkedThumbColor=Color.White))
+ }
+}
+@Composable private fun SettingRow(title:String,subtitle:String,icon:androidx.compose.ui.graphics.vector.ImageVector){
+ Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
+  Box(Modifier.size(35.dp).background(surface,RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center){Icon(icon,null,tint=amber,modifier=Modifier.size(18.dp))}
+  Spacer(Modifier.width(10.dp));Column(Modifier.weight(1f)){Text(title,color=ink,fontSize=12.sp,fontWeight=FontWeight.Medium);Text(subtitle,color=muted,fontSize=9.sp)}
+  Icon(Icons.Default.ChevronRight,null,tint=faint,modifier=Modifier.size(17.dp))
+ }
+}
+@Composable private fun PageHeader(title:String,subtitle:String,back:()->Unit){
+ Row(Modifier.fillMaxWidth().background(bg).padding(horizontal=13.dp,vertical=11.dp),verticalAlignment=Alignment.CenterVertically){
+  IconButton(onClick=back,modifier=Modifier.size(39.dp)){Icon(Icons.Default.ArrowBack,null,tint=ink)}
+  Spacer(Modifier.width(6.dp));Column{Text(title,color=ink,fontSize=21.sp,fontWeight=FontWeight.SemiBold);Text(subtitle,color=muted,fontSize=10.sp)}
+ }
+}
+@Composable private fun EmptyPage(message:String,icon:androidx.compose.ui.graphics.vector.ImageVector,action:(()->Unit)?=null){
+ Column(Modifier.fillMaxSize().padding(26.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+  Box(Modifier.size(74.dp).background(surface,CircleShape),contentAlignment=Alignment.Center){Icon(icon,null,tint=coral,modifier=Modifier.size(32.dp))}
+  Spacer(Modifier.height(17.dp));Text(message,color=muted,fontSize=12.sp)
+  if(action!=null){Spacer(Modifier.height(12.dp));TextButton(onClick=action){Text("Open downloads",color=coral)}}
+ }
+}
+@Composable private fun Section(text:String){Text(text,color=muted,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.35.sp)}
+@Composable private fun MiniAction(name:String,icon:androidx.compose.ui.graphics.vector.ImageVector,click:()->Unit,modifier:Modifier=Modifier){
+ Column(modifier.background(panel,RoundedCornerShape(14.dp)).border(1.dp,stroke,RoundedCornerShape(14.dp)).clickable{click()}.padding(vertical=13.dp),horizontalAlignment=Alignment.CenterHorizontally){Icon(icon,null,tint=coral,modifier=Modifier.size(19.dp));Spacer(Modifier.height(6.dp));Text(name,color=muted,fontSize=10.sp)}
+}
+@Composable private fun DiscoverCard(title:String,subtitle:String,icon:androidx.compose.ui.graphics.vector.ImageVector,modifier:Modifier=Modifier){
+ Column(modifier.background(panel,RoundedCornerShape(16.dp)).border(1.dp,stroke,RoundedCornerShape(16.dp)).padding(12.dp)){Icon(icon,null,tint=amber,modifier=Modifier.size(19.dp));Spacer(Modifier.height(11.dp));Text(title,color=ink,fontSize=12.sp,fontWeight=FontWeight.SemiBold);Spacer(Modifier.height(3.dp));Text(subtitle,color=muted,fontSize=9.sp)}
+}
+@Composable private fun QuickToggle(name:String,icon:androidx.compose.ui.graphics.vector.ImageVector,value:Boolean,onChange:(Boolean)->Unit,modifier:Modifier=Modifier){
+ Column(modifier.background(if(value)coralDim else surface,RoundedCornerShape(14.dp)).border(1.dp,if(value)coral.copy(alpha=.5f) else stroke,RoundedCornerShape(14.dp)).clickable{onChange(!value)}.padding(vertical=12.dp),horizontalAlignment=Alignment.CenterHorizontally){
+  Icon(icon,null,tint=if(value)coral else muted,modifier=Modifier.size(19.dp));Spacer(Modifier.height(6.dp));Text(name,color=ink,fontSize=10.sp);Text(if(value)"ON" else "OFF",color=if(value)coral else faint,fontSize=8.sp,letterSpacing=1.sp)
  }
 }
 
@@ -174,11 +343,11 @@ class MainActivity:ComponentActivity(){
 @Composable private fun BrowserView(ctx:Context,tab:TabState,block:Boolean,night:Boolean,desktop:Boolean,onProgress:(Int)->Unit,onTitle:(String)->Unit,onUrl:(String)->Unit){
  AndroidView(factory={
   (tab.web?:WebView(ctx).apply{
-   layoutParams=ViewGroup.LayoutParams(-1,-1);setBackgroundColor(android.graphics.Color.rgb(18,18,20))
+   layoutParams=ViewGroup.LayoutParams(-1,-1);setBackgroundColor(android.graphics.Color.rgb(16,16,18))
    settings.javaScriptEnabled=true;settings.domStorageEnabled=true;settings.loadsImagesAutomatically=true;settings.useWideViewPort=true;settings.loadWithOverviewMode=true;settings.mixedContentMode=WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
    settings.userAgentString=if(desktop)desktopAgent() else WebSettings.getDefaultUserAgent(ctx)
    webViewClient=object:WebViewClient(){
-    override fun onPageStarted(v:WebView?,url:String?,favicon:Bitmap?){url?.let(onUrl)}
+    override fun onPageStarted(v:WebView?,url:String?,favicon:Bitmap?){url?.let(onUrl);onProgress(5)}
     override fun onPageFinished(v:WebView?,url:String?){onProgress(100);v?.title?.let(onTitle);url?.let(onUrl)}
     override fun onReceivedError(v:WebView?,r:WebResourceRequest?,e:WebResourceError?){if(r?.isForMainFrame==true)onProgress(0)}
     override fun shouldInterceptRequest(v:WebView?,r:WebResourceRequest?):WebResourceResponse?{
@@ -187,43 +356,13 @@ class MainActivity:ComponentActivity(){
      return super.shouldInterceptRequest(v,r)
     }
    }
-   webChromeClient=object:WebChromeClient(){override fun onProgressChanged(v:WebView?,p:Int){onProgress(p)};override fun onReceivedTitle(v:WebView?,title:String?){title?.let(onTitle)}}
+   webChromeClient=object:WebChromeClient(){override fun onProgressChanged(v:WebView?,p:Int){onProgress(p)};override fun onReceivedTitle(v:WebView?,t:String?){t?.let(onTitle)}}
    setDownloadListener{url,ua,disposition,mime,_->
     val req=DownloadManager.Request(Uri.parse(url)).setMimeType(mime).addRequestHeader("User-Agent",ua).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,URLUtil.guessFileName(url,disposition,mime))
     (ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
    }
    tab.web=this;if(tab.url.isNotBlank())loadUrl(tab.url)
   }).also{tab.web=it}
- },update={v->v.settings.userAgentString=if(desktop)desktopAgent() else WebSettings.getDefaultUserAgent(ctx);if(night)v.setBackgroundColor(android.graphics.Color.rgb(12,12,14))},modifier=Modifier.fillMaxSize())
+ },update={v->v.settings.userAgentString=if(desktop)desktopAgent() else WebSettings.getDefaultUserAgent(ctx);v.setBackgroundColor(if(night)android.graphics.Color.rgb(12,12,14) else android.graphics.Color.rgb(16,16,18))},modifier=Modifier.fillMaxSize())
 }
 private fun desktopAgent()="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-
-@Composable private fun ToggleTile(name:String,value:Boolean,onChange:(Boolean)->Unit,modifier:Modifier=Modifier){
- Column(modifier.background(elevated,RoundedCornerShape(12.dp)).clickable{onChange(!value)}.padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally){Icon(if(value)Icons.Default.CheckCircle else Icons.Default.Circle,null,tint=if(value)coral else muted);Text(name,color=ink,fontSize=10.sp)}
-}
-@Composable private fun TabsPage(tabs:List<TabState>,active:Int,select:(Int)->Unit,close:(Int)->Unit,new:()->Unit,privateTab:()->Unit){
- Column(Modifier.fillMaxSize().padding(16.dp)){
-  Row(verticalAlignment=Alignment.CenterVertically){Text("Tabs",color=ink,fontSize=23.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text(tabs.size.toString()+" open",color=muted)}
-  Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(onClick=new,colors=ButtonDefaults.buttonColors(containerColor=coral)){Icon(Icons.Default.Add,null);Text("New tab")};OutlinedButton(onClick=privateTab){Icon(Icons.Default.VisibilityOff,null);Text("Private")}}
-  LazyColumn{items(tabs){t->Row(Modifier.fillMaxWidth().padding(vertical=5.dp).background(if(t.id==active)elevated else surface,RoundedCornerShape(12.dp)).clickable{select(t.id)}.padding(12.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.Language,null,tint=coral);Spacer(Modifier.width(10.dp));Column(Modifier.weight(1f)){Text(t.title,color=ink,maxLines=1);Text(t.url.ifBlank{"Start page"},color=muted,fontSize=10.sp,maxLines=1)};IconButton(onClick={close(t.id)}){Icon(Icons.Default.Close,null,tint=muted)}}}}
- }
-}
-@Composable private fun SettingsPage(ad:Boolean,night:Boolean,desktop:Boolean,back:()->Unit,onAd:(Boolean)->Unit,onNight:(Boolean)->Unit,onDesktop:(Boolean)->Unit){
- LazyColumn(Modifier.fillMaxSize().padding(horizontal=18.dp)){
-  item{
-   Row(Modifier.padding(vertical=15.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=back){Icon(Icons.Default.ArrowBack,null,tint=ink)};Text("Settings",color=ink,fontSize=22.sp,fontWeight=FontWeight.Bold)}
-   Text("GENERAL",color=amber,fontSize=11.sp,fontWeight=FontWeight.Bold)
-   PreferenceSwitch("Ad blocking","Block known advertising hosts",ad,onAd)
-   PreferenceSwitch("Night mode","Dark browsing surfaces",night,onNight)
-   PreferenceSwitch("Desktop site","Request desktop website versions",desktop,onDesktop)
-   Spacer(Modifier.height(12.dp));Text("APPEARANCE",color=amber,fontSize=11.sp,fontWeight=FontWeight.Bold)
-   PreferenceRow("Theme","Dark");PreferenceRow("Accent color","Floorp coral");PreferenceRow("Wallpaper","Night sky");PreferenceRow("Toolbar layout","Bottom toolbar")
-   Spacer(Modifier.height(12.dp));Text("PRIVACY & SECURITY",color=amber,fontSize=11.sp,fontWeight=FontWeight.Bold)
-   PreferenceRow("Clear browsing data","History, cookies and cache");PreferenceRow("Cookie controls","Website storage settings");PreferenceRow("Safe browsing","Android WebView security")
-   Spacer(Modifier.height(12.dp));Text("DOWNLOADS",color=amber,fontSize=11.sp,fontWeight=FontWeight.Bold);PreferenceRow("Download location","Public Downloads folder")
-   Spacer(Modifier.height(12.dp));Text("ABOUT",color=amber,fontSize=11.sp,fontWeight=FontWeight.Bold);PreferenceRow("Floorp Browser","Version 1.0.0")
-  }
- }
-}
-@Composable private fun PreferenceSwitch(title:String,subtitle:String,value:Boolean,change:(Boolean)->Unit){Row(Modifier.fillMaxWidth().padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(title,color=ink);Text(subtitle,color=muted,fontSize=11.sp)};Switch(value,change,colors=SwitchDefaults.colors(checkedTrackColor=coral))}}
-@Composable private fun PreferenceRow(title:String,subtitle:String){Column(Modifier.fillMaxWidth().padding(vertical=10.dp)){Text(title,color=ink);Text(subtitle,color=muted,fontSize=11.sp)}}
